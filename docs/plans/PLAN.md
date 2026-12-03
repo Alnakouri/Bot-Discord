@@ -1,573 +1,409 @@
-# PLAN — SUITE 21 : (A) pas de fiche, pas de « jeu » dans l'invitation ; (B) Sugar range les questions posées à la streameuse et les envoie en MP sur demande
+---
+tags: [plan, antigravity]
+projet: bot_discord
+statut: ACTIF
+cible: shared/twitch (filtre ToS de sortie + phrase de lien)
+date: 2026-12-04
+auteur_plan: Claude
+executant: Antigravity
+tests_avant: 1612 collectés (suite complète)
+tests_attendus: 1631 collectés (+19, tous dans tests/test_filtre_tos_vous_sujet.py), aucun nouvel échec
+source: live du 2026-12-03 — Sugar a posté « Cette conversation commence à devenir stérile. » sans qu'on lui parle
+---
+# PLAN — SUITE 22 : le filtre ToS prenait un « vous » SUJET pour une menace, et l'annonce `!discord` perdait son lien
 
-Rédaction : Claude, le **2026-10-16** (pendant le live « JAM » de ma_streameuse).
+Rédaction : Claude, le **2026-12-04** (lendemain du live Red Dead Redemption II de ma_streameuse).
 Exécution : **Antigravity**, sauf les étapes marquées **[Claude]** ou **[Ahmed]**.
-Plan précédent : SUITE 20 → `b3938ea:PLAN.md` (livrée `698a2c3`, **toujours pas déployée** : son
-déploiement est repris au LOT 8 ci-dessous).
+Plan précédent : SUITE 21 → `cae5d3e:PLAN.md` (livrée, compte rendu fait).
+
+> Avant de commencer : MemPalace (`wing: bot_discord`, `limit: 3`, requête « filtre ToS Twitch
+> sanitize »). Modifier **seulement** les 4 fichiers listés ci-dessous.
 
 ## ⚠️ À LIRE AVANT DE COMMENCER
 
-- **Fichiers touchés, et AUCUN autre** :
-  - Partie A : `shared/twitch/dispatch.py`, `tests/test_phrase_de_lien_jeu_en_cours.py`,
-    `tests/test_phrase_de_lien_seconde_chance.py`.
-  - Partie B : `shared/twitch_chat.py`, `shared/twitch/dispatch.py` (déjà cité),
-    `SugarBot/sugar_questions_twitch.py` (**NOUVEAU**), `SugarBot/bot_sugar.py`,
-    `tests/test_sugar_questions_twitch.py` (**NOUVEAU**).
-  - Et ce `PLAN.md` au LOT 7. **Un 9e fichier modifié → arrête-toi et dis-le.**
-- `shared/twitch/` et `shared/twitch_chat.py` **ne sont pas** vendorés (`tools/vendor_core.py` ne
-  les cite pas) : **ne lance pas** le vendoring. Les bots les lisent par bind mount.
-- **Aucun redémarrage de conteneur.** Le LOT 8 appartient à Ahmed.
+- **Fichiers touchés, et AUCUN autre** : `shared/twitch/sanitize.py`, `shared/twitch/dispatch.py`,
+  `tests/test_filtre_tos_vous_sujet.py` (**NOUVEAU**), et ce `docs/plans/PLAN.md` au LOT 6.
+  **Un 5e fichier modifié → arrête-toi et dis-le.**
+- `shared/twitch/` **n'est pas** vendoré (`tools/vendor_core.py` ne le cite pas) : **ne lance pas**
+  le vendoring. Les bots le lisent par bind mount (`./shared:/app/shared:ro`).
+- **Aucun redémarrage de conteneur.** Le LOT 7 appartient à Ahmed.
 - **Ne lance jamais deux `pytest` en même temps** (port 8599 partagé).
-- Ne touche à aucun `.env`, `.master_key`, `*.db`. **Les tests n'écrivent JAMAIS dans `data/`** :
-  le magasin de questions prend son chemin en paramètre → `tmp_path` dans les tests.
+- Ne touche à aucun `.env`, `.master_key`, `*.db`, ni à `data/`.
+- **Aucun vrai pseudo** (streameuse, viewer, modo) ni vraie adresse d'invitation dans le code, les
+  tests, les commits ou ce plan : le dépôt est public, le hook gitleaks refuse le commit.
+- **Ne touche à AUCUN autre motif** du filtre (`_VIOL_BODY`, `HATE_CHECK_PATTERNS`,
+  `FALLBACK_RESPONSES`, règles 1, 2, 5, 6, 7 de `REPLACEMENTS`…). Le périmètre est exactement celui
+  des extraits « AVANT » ci-dessous.
 - **Les numéros de ligne sont indicatifs** : ancre-toi sur les extraits « AVANT », copiés du code
-  le 16/10.
-- **Johnny et Sheogorath ne doivent voir AUCUNE différence** : le crochet de la partie B est
-  optionnel (défaut `None`) et seul Sugar le passe.
+  le 04/12 (`HEAD` = `a7c6ac0`).
 
 ---
 
-# PARTIE A — L'invitation `!discord` parlait d'un « jeu » que personne ne jouait
-
-## POURQUOI (logs de `bot-sugar`, heures UTC, 16/10)
+## POURQUOI (`logs/sugar_2026-12-03.log`, heures UTC, 22:44 UTC = 23:44 à Paris)
 
 ```
-17:00:24  Phrase de lien !discord (jeu : JAM) (type : designer) : Votre héros de ce jeu vous a déjà volé le cœur…
-17:15:25  Phrase de lien !discord (jeu : JAM) (type : chiffre)  : Combien de fois ce jeu vous a-t-il fait rager…
-17:33:19  Phrase de lien !discord (jeu : JAM) (type : choix)    : Vous préférez les fous rires ou les frissons dans ce jeu ?…
+22:43:53 | INFO    | [ROUTER] 🎭 Humour / Répartie détecté
+22:44:01 | WARNING | ⚠️ [GEMINI FAIL] gemini-3.5-flash-lite - TimeoutError: TimeoutError
+22:44:02 | INFO    | 🌪️ [MISTRAL ministral-14b-latest] Sugar Bot
+22:44:02 | INFO    | ✨ [TWITCH_CHAT:sugar] Phrase de lien !discord (jeu : Red Dead Redemption II) (type : chiffre) écrite par le bot : Combien de chevaux avez-vous abattus en ce jeu, par accident comme par choix ? Venez nous livrer vos scores… sur Discord. 🐎
+22:44:02 | INFO    | ⏰ [TWITCH_CHAT:sugar] Annonce auto !discord sur #ma_streameuse
+22:44:02 | INFO    | 📤 [TWITCH_CHAT:sugar] Envoyé sur #ma_streameuse : Cette conversation commence à devenir stérile.
 ```
 
-Le live n'est pas un live de jeu, mais sa catégorie Twitch est « JAM » (game_id `76822994`).
-Pour Twitch, c'est un jeu : `helix/games` rend un `igdb_id` (`332595`), et la fiche IGDB est
-**vide** (`{'id': '332595', 'name': 'Jam'}`, aucun résumé) → `fiche_courte` rend `None`. La liste
-des catégories « pas un jeu » de `_jeu_en_cours` (`just chatting`, `music`, `art`…) ne contient
-pas « jam ». Sugar parle donc d'un jeu dont elle ne sait rien, et ça se voit : « ce jeu »,
-« votre héros de ce jeu ».
+1. L'annonce auto `!discord` (toutes les 15 min) écrit une phrase correcte.
+2. `send_chat_safe` → `sanitize_twitch_output` : le motif `_VIOL_IRR` lit « **vous abattus** »
+   comme « je vais vous abattre ». La réplique ENTIÈRE, lien compris, est remplacée par une
+   réplique de `FALLBACK_RESPONSES["sugar"]`, écrite pour répondre à une provocation.
+3. Elle tombe en plein ban d'un viewer par un modo : le chat croit que Sugar commente le drame.
+4. **Le journal n'en dit rien** : l'avertissement `TWITCH_SAFETY` part vers
+   `logging.getLogger("bot_sugar")`, alors que le journal du bot s'appelle `"sugar"`
+   (`setup_logger("sugar")`). Seul indice : la phrase écrite et la phrase envoyée diffèrent.
 
-**Décision (Ahmed, 16/10, « oui ») : sans fiche, pas de jeu.** Si Sugar ne sait RIEN du jeu, elle
-fait l'invitation normale. Revers accepté : un vrai jeu obscur sans résumé IGDB, ou un IGDB en
-panne (borne 3 s), donne aussi l'invitation normale, qui est le repli déjà prévu.
-⚠️ Cette décision **revient** sur le comportement du 21/09 (« jeu sans fiche = jeu nommé »),
-verrouillé par `test_instruction_sans_fiche_ne_contient_pas_de_fiche`, qui est réécrit au LOT 1.
+## FAITS VÉRIFIÉS PAR CLAUDE (sur une copie jetable du dépôt, `git archive HEAD`)
 
-**Vérifié par Claude sur une copie jetable du dépôt (scratchpad), pas dans le dépôt :** avec le
-correctif seul, **7 tests** tombent, tous parce qu'ils simulaient un jeu SANS fiche. Avec les
-ajustements du LOT 1, les 7 fichiers de la phrase de lien passent entièrement (144 tests).
+- Reproduction : sur le texte plié, `_VIOL_IRR` matche `'vous abattus'`.
+- Mêmes faux positifs sur le code actuel (sortie réelle) :
+  - « Avez-vous tué Dutch ? » → `Garde tes provocations pour quelqu'un d'autre.`
+  - « Avez-vous planté votre camp ici ? » → idem
+  - « Avez-vous descendu la rivière ? » → `Cette conversation commence à devenir stérile.`
+  - « Vous fumez trop, cowboy. » → `Garde tes provocations…` (`fum` + terminaison `ez`)
+  - « Pourquoi laissez-vous tuer vos chevaux ? » → `Pourquoi laissez-te remettre à ta place vos chevaux ?`
+    (c'est `REPLACEMENTS`, règle 4, qui réécrit : d'où la garde ajoutée AUSSI dans `REPLACEMENTS`)
+- Trou voisin, sur la même ligne : « Je vous abats. » et « Je t'abats. » **passent** aujourd'hui
+  (`abatt\w+` exige deux « t »).
+- `send_chat_safe` reçoit déjà `logger=self.logger` à ses 10 appels (`dispatch.py` ×7,
+  `events.py`, `voice.py`, `eventsub_bridge.py`), et `self.logger` est le journal du bot
+  (`twitch_chat.py:127`). Aucun appelant n'est à modifier.
+- `_generate_link_line` (`dispatch.py`) a déjà des filets qui REJETTENT (seconde chance, puis
+  `None` → gabarit fixe `{label} : {url}` dans `twitch_chat.py`). Le filet ToS s'y range.
+- **Le correctif complet ci-dessous a été appliqué sur la copie** :
+  - ciblés (`test_filtre_tos_vous_sujet.py` + `test_twitch_sanitize.py` +
+    `test_phrase_de_lien_seconde_chance.py`) : **100 passed, 46 subtests passed** (81 avant) ;
+  - suite complète : **1612 → 1631** collectés, mêmes échecs avant/après (un seul, sur la copie :
+    `test_documentation::test_les_liens_internes…`, qui exige un dépôt git — il passe dans le vrai) ;
+  - **12 des 19 nouveaux tests échouent sur le code actuel** : ce sont de vrais verrous.
 
-## LOT 1 — Le correctif et ses tests
+## DÉCISIONS (prises, ne pas les rediscuter)
 
-### 1.a `shared/twitch/dispatch.py`, dans `_generate_link_line` (~l. 1143)
-
-AVANT :
-```python
-        # APRES le cache, jamais avant : un echec IGDB n'est pas mis en cache, et chaque
-        # `!discord` servi depuis le cache aurait paye jusqu'a 3 s d'attente pour rien.
-        fiche = await self._fiche_du_jeu() if jeu else None
-```
-APRÈS (ajouter juste en dessous, rien d'autre ne bouge) :
-```python
-        # APRES le cache, jamais avant : un echec IGDB n'est pas mis en cache, et chaque
-        # `!discord` servi depuis le cache aurait paye jusqu'a 3 s d'attente pour rien.
-        fiche = await self._fiche_du_jeu() if jeu else None
-        # ⚠️ SANS FICHE, PAS DE JEU (SUITE 21, 16/10). La categorie « JAM » est un « jeu »
-        # pour Twitch (fiche IGDB vide), mais le live n'en etait pas un : Sugar a ecrit
-        # trois invitations sur « ce jeu », qu'elle ne connaissait pas. Un nom seul ne
-        # suffit pas a parler d'un jeu ; sans rien de vrai a en dire, l'invitation normale.
-        if jeu and not fiche:
-            self.logger.info(
-                f"🎮 [TWITCH_CHAT:{self.bot_id}] « {jeu} » : aucune fiche, invitation sans le jeu"
-            )
-            jeu = None
-```
-- La clé du cache (`cle_cache`, calculée plus haut avec le nom) **ne change pas** : la phrase neutre
-  est rangée sous `(cmd, "JAM")` et resservie 15 min, ce qui est le comportement voulu.
-- Ne touche **ni** à `_jeu_en_cours` **ni** à sa liste de catégories.
-
-### 1.b `tests/test_phrase_de_lien_jeu_en_cours.py`
-
-1. Sous `BOTS_MESURES = {"sugar", "alfred", "malena", "johnny"}`, ajouter :
-   ```python
-   # SUITE 21 : un jeu SANS fiche n'est plus un jeu. Les tests qui simulent un jeu lui
-   # donnent donc une fiche par defaut ; VRAIE_FICHE garde la vraie methode.
-   FICHE_DE_TEST = "Résumé : A game about a knight in a kingdom. | Thèmes : Action"
-   VRAIE_FICHE = object()
-   ```
-2. `_faux_bot` : signature `def _faux_bot(bot_id="sugar", channels=("un_canal",), avec_cles=True, fiche=FICHE_DE_TEST):`
-   et, juste avant son `return f` :
-   ```python
-       if fiche is not VRAIE_FICHE:
-           async def _fiche():
-               return fiche
-           f._fiche_du_jeu = _fiche
-   ```
-3. `test_fiche_du_jeu_ne_leve_jamais` : `f = _faux_bot()` → `f = _faux_bot(fiche=VRAIE_FICHE)`
-   (il teste la VRAIE méthode).
-4. **Réécrire** `test_instruction_sans_fiche_ne_contient_pas_de_fiche` en
-   `test_un_jeu_SANS_fiche_donne_l_invitation_normale` : jeu `"JAM"`, `_fiche_du_jeu` → `None`.
-   Assertions : l'instruction capturée ne contient **ni** `« JAM »`, **ni**
-   `"le chat regarde quelqu'un jouer"`, **ni** `DispatchMixin.CLAUSES_JEU_PAR_BOT["sugar"]`, **ni**
-   aucune phrase de `TYPES_DE_QUESTION_JEU_PAR_BOT["sugar"]` ; et `bot._rang_type_question`
-   n'existe pas (`not hasattr`). Docstring : le cas vécu du 16/10 (les 3 phrases ci-dessus).
-   **Ce test doit ÉCHOUER sur le code d'avant 1.a** : vérifie-le (retire temporairement les 4
-   lignes, constate le rouge, remets-les).
-
-### 1.c `tests/test_phrase_de_lien_seconde_chance.py`
-
-Dans `_bot(sorties)`, entre `f._ecrire_phrase_de_lien = faux_appel` et `return f` :
-```python
-
-    async def fiche():
-        return "Résumé : A game about a knight in a kingdom. | Thèmes : Action"
-    f._fiche_du_jeu = fiche
-```
-(La fiche ne cite aucun siècle : `test_une_epoque_inventee_est_RATTRAPEE_par_le_second_essai`
-garde donc son sens, le « treizième siècle » reste une époque inventée.)
-
-### 1.d Vérification du LOT 1
-
-```bash
-python -m pytest -q tests/test_phrase_de_lien_jeu_en_cours.py tests/test_annonce_auto_ne_redit_pas.py tests/test_journal_jeu_question.py tests/test_phrase_de_lien_clause_par_bot.py tests/test_phrase_de_lien_sans_redite.py tests/test_phrase_de_lien_seconde_chance.py tests/test_twitch_phrase_de_lien.py
-```
-Attendu : **tout vert**. Un test rouge ailleurs que dans ces deux fichiers → arrête-toi.
-
-ℹ️ Conséquence à connaître, **sans rien y changer** : `tools/sonde_phrase_de_lien.py` sans
-`--fiche "…"` mesure désormais l'invitation SANS jeu (son faux bot n'a pas de vraie clé IGDB).
-Pour mesurer la variante jeu, il faut passer `--fiche`.
+1. **Un pronom collé au verbe par un trait d'union est le SUJET** (« avez-vous », « laissez-vous ») :
+   jamais la cible d'une menace → `(?<!-)` devant le groupe pronom, dans `_VIOL_SUBJ` **et** dans
+   les 5 regex des règles 3 et 4 de `REPLACEMENTS`.
+2. **Une terminaison en `-ez` n'existe qu'avec « vous » SUJET** (« je te butez » n'est pas du
+   français) → `ez` sort de `_VIOL_ER_END`.
+3. `abatt\w+` → `abat(?:s|t\w*)` (couvre « abats », « abat », garde « abattre », « abattu »).
+4. `sanitize_twitch_output` prend un `logger` **optionnel** (défaut `None` = comportement actuel) ;
+   `send_chat_safe` lui passe le sien.
+5. **Une phrase de lien que le filtre CHANGERAIT (remplacée OU adoucie) est rejetée** dans
+   `_generate_link_line` : seconde chance, puis gabarit fixe. Une invitation n'a pas de « repli »
+   qui ait du sens, et le gabarit fixe garde le lien.
+6. Hors périmètre, connu : « Je vais vous planter le décor » est encore filtré (`planter`). Ne pas
+   y toucher dans cette suite.
 
 ---
 
-# PARTIE B — Sugar range les questions posées à la streameuse, et les envoie en MP sur demande
+## LOT 1 — `shared/twitch/sanitize.py` : les motifs (~l. 169-217)
 
-## CE QU'AHMED A DEMANDÉ (16/10)
-
-« je veux que Sugar puisse récupérer la liste des questions posées à la streameuse par les viewers
-sur Twitch et la donner sur Discord au modo ou à la streameuse par message privé », puis :
-« je veux qu'elle fasse la liste si je lui demande en privé ou sur Discord », puis :
-« elle doit comprendre pour qui est la question ».
-
-## LA CONCEPTION (décidée, ne pas la rediscuter)
-
-1. **Sur Twitch, Sugar observe sans jamais répondre.** Un crochet en lecture seule
-   (`message_observer`) voit chaque message hors commande, mentions de Sugar comprises (un viewer
-   qui écrit « Sugar, tu joues à quoi demain ? » vise souvent la streameuse). Il n'envoie rien.
-2. **À qui s'adresse la question : d'abord les règles, l'IA seulement si elles ne savent pas.**
-   - Évident, sans IA : réponse Twitch (tag `reply-parent-user-login`), `@pseudo` en tête,
-     `@streameuse` dans le texte.
-   - Ambigu : rangé « à trier », avec les 4 messages du salon qui le précèdent.
-   - L'IA tranche **au moment de la demande**, en **UN seul appel** pour toutes les questions à
-     trier. Chaque question n'est triée qu'une fois : le verdict est enregistré.
-3. **Sur Discord, à la demande seulement.** Un message adressé à Sugar (MP, mention, réponse, ou
-   son nom) qui demande « les questions » → Sugar envoie la liste **en MP** à la personne, si
-   celle-ci est streameuse ou modo. Sinon : rien de spécial, la conversation normale continue.
-4. **Fenêtre : 12 dernières heures**, groupées par chaîne Twitch (Sugar écoute `ma_streameuse` et
-   `chaine_du_dev`).
-5. **Rien n'est perdu en silence** : si l'IA est en panne, les questions non triées sortent quand
-   même, dans une section « Pas sûre du destinataire ».
-
-## LOT 2 — Le crochet `message_observer` (shared, opt-in)
-
-### 2.a `shared/twitch_chat.py`
-
-- `TwitchChatBot.__init__` (~l. 108), juste après `passive_handler: Callable | None = None,` :
-  ```python
-          message_observer: Callable | None = None,
-  ```
-- (~l. 170) juste après `self.passive_handler = passive_handler` :
-  ```python
-          # Observateur en LECTURE SEULE de chaque message hors commande (SUITE 21) :
-          # appele avec (chan, author, text, tags, contexte), sa valeur est ignoree.
-          self.message_observer = message_observer
-  ```
-- `setup_twitch_chat` (~l. 295), juste après `passive_handler: Callable | None = None,` :
-  ```python
-                        message_observer: Callable | None = None,
-  ```
-- Dans l'appel `TwitchChatBot(...)` (~l. 543), juste après `passive_handler=passive_handler,` :
-  ```python
-          message_observer=message_observer,
-  ```
-
-### 2.b `shared/twitch/dispatch.py`, dans `_handle_privmsg` (~l. 411)
+### 1.a `_VIOL_ER_END` (~l. 169)
 
 AVANT :
 ```python
-        # 2. Check Command
-        is_cmd = await self._handle_command(chan, author, text, ws)
-        if is_cmd:
-            return
-
-        # 3. Check Mention
+_VIOL_ER_END = r"(?:er|e|es|ez|ent|ais|ait|era|eras|erai|erais|erait|ee|ees)"
 ```
 APRÈS :
 ```python
-        # 2. Check Command
-        is_cmd = await self._handle_command(chan, author, text, ws)
-        if is_cmd:
-            return
-
-        # 2 bis. Observateur en LECTURE SEULE (SUITE 21 : Sugar y range les questions
-        # posees a la streameuse). Il voit tout message hors commande — mention comprise,
-        # car « Sugar, tu joues a quoi demain ? » vise souvent la streameuse — et ne
-        # repond jamais : sa valeur de retour est ignoree, une exception ne coupe rien.
-        # Le contexte est pris AVANT que ce message n'y soit ajoute (branches 3 et 4).
-        observateur = getattr(self, "message_observer", None)
-        if observateur:
-            try:
-                contexte = list(getattr(self, "channel_recent", {}).get(chan.lower(), ()))
-                observateur(chan, author, text, tags, contexte)
-            except Exception as e:
-                self.logger.error(f"❌ [TWITCH_CHAT:{self.bot_id}] Erreur message_observer: {e}")
-
-        # 3. Check Mention
-```
-- `getattr` partout : des tests construisent des faux `DispatchMixin` sans `__init__`.
-- L'observateur est **synchrone** (pas d'`await`) : ne pas le rendre async.
-
-## LOT 3 — `SugarBot/sugar_questions_twitch.py` (NOUVEAU)
-
-Module **pur** : aucun import de `discord`, d'un fournisseur LLM ou de `shared`. L'appel IA lui
-est **passé** (comme `grudge_book.refine_async(..., _grudge_llm_call)`), sinon le verrou
-`test_aucun_appel_fournisseur_nu_dans_les_bots` tombe. Imports permis : `os`, `json`, `re`,
-`time`, `logging`, `unicodedata`.
-
-### Constantes
-
-```python
-FENETRE_S = 12 * 3600          # la liste couvre les 12 dernieres heures
-RETENTION_S = 48 * 3600        # au-dela, purge a chaque sauvegarde
-MAX_ENTREES = 300              # plafond du fichier (les plus anciennes partent)
-MAX_A_TRIER_PAR_APPEL = 40     # au-dela, les plus anciennes restent « a trier »
-CONTEXTE_MAX = 4               # messages du salon gardes avant une question ambigue
-TAILLE_PAGE = 1900             # un MP Discord plafonne a 2000
+_VIOL_ER_END = r"(?:er|e|es|ent|ais|ait|era|eras|erai|erais|erait|ee|ees)"
 ```
 
-### Fonctions libres
-
-**`est_une_question(texte) -> bool`** : après avoir retiré les `@pseudo` du texte :
-- vrai si le texte contient `?` **et** compte au moins **8 lettres** (`??`, `quoi ?`, `hein ?` → faux) ;
-- vrai aussi, sans `?`, si le texte commence (insensible à la casse et aux accents) par
-  `pourquoi|comment|quand|combien|quel|quelle|quels|quelles|est-ce|est ce|c'est quoi|cest quoi|qu'est-ce|quest ce|où|ou est`
-  suivi d'une frontière de mot, **et** compte au moins 8 lettres.
-
-**`destinataire_evident(chan, author, text, tags, bot_login="") -> str | None`**. Rend `"streameuse"`, `"a_trier"` ou `None` (ignorer).
-Dans cet ordre :
-1. `streameuse = chan.lower().lstrip("#")` ; `author.lower()` égal à `streameuse` ou à `bot_login.lower()` → `None`.
-2. Texte vide ou commençant par `!` → `None`.
-3. `not est_une_question(text)` → `None`.
-4. `parent = (tags or {}).get("reply-parent-user-login", "").lower()` : s'il est non vide →
-   `"streameuse"` si `parent == streameuse`, sinon `None` (réponse à un viewer ou au bot).
-5. Texte qui commence par `@(\w+)` → `"streameuse"` si ce pseudo est la streameuse, sinon `None`.
-6. `@<streameuse>` n'importe où (regex, insensible à la casse, frontière de mot) → `"streameuse"`.
-7. Sinon → `"a_trier"`.
-
-**`demande_la_liste(texte, en_prive) -> bool`** :
-```python
-_DEMANDE_RE = re.compile(r"\bquestions?\b", re.IGNORECASE)
-_SUJET_RE = re.compile(r"twitch|live|strea?m|t?chat|view|vewer|spectat", re.IGNORECASE)
-```
-Faux sans `_DEMANDE_RE`. En MP : vrai dès que `_DEMANDE_RE` matche. Dans un salon : il faut aussi
-`_SUJET_RE` (« Sugar, t'as des questions ? » ne doit pas déclencher la liste).
-Les fautes d'Ahmed doivent passer : « stremeuse », « viewver ».
-
-**`peut_demander(guilds, user_id) -> bool`** : vrai si, sur **au moins un** serveur de Sugar,
-la personne est propriétaire (`guild.owner_id == user_id`) ou membre (`guild.get_member(user_id)`)
-avec `guild_permissions.administrator`, `.manage_messages` ou `.moderate_members`. Sinon faux.
-Accès par `getattr` (les tests passent des `SimpleNamespace`).
-
-### Classe `QuestionsTwitch(chemin, logger=None)`
-
-Une **seule** instance par processus, qui garde les entrées **en mémoire** et les écrit sur disque
-à chaque changement. Format du fichier :
-```json
-{"version": 1, "prochain_id": 7, "entrees": [
-  {"id": 6, "ts": 1760634000.0, "chan": "ma_streameuse", "auteur": "pseudo",
-   "texte": "c'est quoi ce jeu ?", "dest": "a_trier",
-   "contexte": ["un_viewer: …", "autre: …"]}
-]}
-```
-`dest` ∈ `streameuse`, `a_trier`, `sugar`, `viewer`, `personne`. `contexte` n'existe que pour
-une entrée `a_trier`. Le `texte` est coupé à 300 caractères, chaque ligne de contexte à 150.
-
-- **Chargement** : fichier absent ou illisible (JSON cassé) → magasin vide + `logger.warning`,
-  **jamais** d'exception.
-- **Sauvegarde atomique** : écrire `chemin + ".tmp"` puis `os.replace`. Avant d'écrire : purger les
-  entrées de plus de `RETENTION_S`, puis ne garder que les `MAX_ENTREES` plus récentes.
-- **`observer(chan, author, text, tags, contexte, bot_login="")`** (synchrone) :
-  `destinataire_evident(...)` ; `None` → rien. Doublon (même chaîne, même auteur, même texte
-  normalisé en minuscules et espaces compactés, dans la `FENETRE_S`) → rien. Sinon : ajouter,
-  sauvegarder, et `logger.info(f"❓ [QUESTIONS] Question rangée ({dest}) de {author} sur #{chan} : {texte[:80]}")`.
-- **`async rapport(appel_llm, bot_login="", maintenant=None) -> list[str]`** : rend les pages du MP.
-  1. Sélectionner les entrées de la `FENETRE_S`.
-  2. Celles en `a_trier` : prendre les `MAX_A_TRIER_PAR_APPEL` plus récentes, noter leurs **id**.
-     S'il y en a, **un seul** `await appel_llm(system_prompt, user_message)` (prompt ci-dessous).
-  3. ⚠️ **Après l'`await`, réappliquer les verdicts PAR ID sur `self.entrees`**, jamais sur une copie
-     prise avant l'appel : une question rangée par Twitch PENDANT l'appel doit survivre. (Gotcha du
-     dépôt : protéger le CYCLE lire-modifier-écrire.) Puis sauvegarder une fois.
-  4. `appel_llm` rend `None`, lève, ou rend du texte illisible → les entrées restent `a_trier`,
-     pas d'exception (`logger.warning`).
-  5. Construire le texte : par chaîne (la plus fournie d'abord), les `streameuse` dans l'ordre
-     chronologique, puis une section « Pas sûre du destinataire » pour les `a_trier` restantes.
-  6. Découper en pages ≤ `TAILLE_PAGE` **sans jamais couper une ligne**.
-  7. `logger.info(f"📋 [QUESTIONS] Liste : {n} pour la streameuse, {k} triée(s) par l'IA, {r} non triée(s)")`.
-
-**Le prompt du tri** (garder ce texte) :
-```python
-system_prompt = (
-    f"Tu tries des messages du chat Twitch de la chaîne « {chan} ». La streameuse est "
-    f"« {chan} » : elle parle à voix haute, ses paroles ne sont pas dans le chat. "
-    f"« {bot_login or 'le bot'} » est Sugar, un bot du chat. Les viewers appellent souvent la "
-    f"streameuse par un bout de son pseudo — y compris « Sugar », comme le bot : tranche avec "
-    f"le sens. Pour chaque message numéroté, dis à QUI la question s'adresse : "
-    f"S = la streameuse ; B = le bot Sugar ; V = un autre viewer ; "
-    f"A = personne (réaction, question rhétorique, pas vraiment une question). "
-    f"Une question posée au chat sans destinataire, sur la streameuse, son live, ses jeux "
-    f"ou sa vie, est pour elle : S. "
-    f"Réponds une ligne par message, au format numéro:lettre, et rien d'autre."
-)
-```
-Si les questions à trier viennent de plusieurs chaînes, faire **un appel par chaîne** (en
-pratique : une seule, `ma_streameuse`). Le `user_message` liste chaque question ainsi :
-```
-#1 — contexte juste avant :
-  un_viewer: …
-  autre: …
-pseudo : texte de la question
-```
-Lecture : regex par ligne `^\s*#?\s*(\d+)\s*[:=\-–]\s*([SBVA])\b` (insensible à la casse) ;
-S→`streameuse`, B→`sugar`, V→`viewer`, A→`personne`. Un numéro absent ou hors liste → l'entrée
-reste `a_trier`.
-
-**Le texte du MP** :
-- En-tête par chaîne : `**❓ Questions pour {chan}** — 12 dernières heures ({n})`
-- Une ligne par question : `<t:{int(ts)}:t> **{auteur}** : {texte}` (Discord affiche l'heure dans
-  le fuseau du lecteur, donc pas de souci UTC / UTC+2).
-- Le texte et le pseudo passent par `_echapper` : `re.sub(r"([\\*_~`|>])", r"\\\1", s)`, puis
-  `@` → `@​` (un `@everyone` d'un viewer ne doit jamais notifier).
-- Section non triée : `**Pas sûre du destinataire** ({r})`, mêmes lignes.
-- Rien du tout : une seule page, `Aucune question pour la streameuse sur les 12 dernières heures.`
-
-## LOT 4 — Câblage dans `SugarBot/bot_sugar.py`
-
-### 4.a Import et instance (~l. 236-250)
-
-Dans le `try/except ImportError` existant :
-```python
-try:
-    from sugar_memory import FactMemory, DailyMemory
-    from sugar_grudge import GrudgeBook, classify_tone, tone_directive
-    from sugar_questions_twitch import QuestionsTwitch, demande_la_liste, peut_demander
-except ImportError:
-    from SugarBot.sugar_memory import FactMemory, DailyMemory
-    from SugarBot.sugar_grudge import GrudgeBook, classify_tone, tone_directive
-    from SugarBot.sugar_questions_twitch import QuestionsTwitch, demande_la_liste, peut_demander
-```
-Après `grudge_book = GrudgeBook(...)` :
-```python
-# Questions posees a la streameuse sur Twitch (SUITE 21) : rangees par le chat Twitch,
-# envoyees en MP sur demande. Fichier dans DATA_DIR : `SugarBot/` est en lecture seule
-# dans le conteneur.
-questions_twitch = QuestionsTwitch(os.path.join(DATA_DIR, "sugar_questions_twitch.json"),
-                                   logger=logger)
-```
-(`data/*.json` est déjà ignoré par Git : vérifié, `git check-ignore` → `.gitignore:42`.)
-
-### 4.b Appel IA du tri (juste après `_grudge_llm_call`, ~l. 285)
-
-```python
-async def _tri_questions_llm_call(system_prompt, user_message):
-    return await generate_response(
-        routing={"type": RequestType.TEXT, "reason": "questions_tri"},
-        system_prompt=system_prompt, transcript="", user_message=user_message,
-        conversation_history=[], media_data=None, mime_type="",
-        key_manager=key_manager, mistral_client=mistral_client,
-        groq_client=groq_client,  nvidia_client=nvidia_client,
-        bot_label="Sugar Bot", temperature=0.0, max_tokens=300)
-```
-
-### 4.c Observateur Twitch (juste après `_ton_twitch`, ~l. 275)
-
-```python
-def _observer_question_twitch(chan, author, text, tags, contexte):
-    """Range une question posee a la streameuse. Lecture seule : n'envoie rien."""
-    login = getattr(twitch_chat, "username", "") if twitch_chat else ""
-    questions_twitch.observer(chan, author, text, tags, contexte, bot_login=login)
-```
-Et dans l'appel `setup_twitch_chat("sugar", ...)` (~l. 494), après `enable_voice_listen=False,` :
-```python
-            message_observer=_observer_question_twitch,
-```
-
-### 4.d La demande sur Discord, dans `on_message` (~l. 765)
+### 1.b `_VIOL_SUBJ` (~l. 172)
 
 AVANT :
 ```python
-    # Noms alternatifs pour Sugar Bot (détection dans le message)
-    SUGAR_NAMES = ["sugar", "sugar bot"]
-    content_lower = message.content.lower()
-    is_name_mentioned = any(name in content_lower for name in SUGAR_NAMES)
+_VIOL_SUBJ = r"\b(?:te\s+|t['’]\s*|vous\s+)"
 ```
-APRÈS (ajouter juste en dessous) :
+APRÈS :
 ```python
-    # LISTE DES QUESTIONS TWITCH (SUITE 21) : streameuse et modos seulement, en MP.
-    # Quelqu'un d'autre qui demande « les questions » tombe dans la conversation normale.
-    if ((is_mentioned or is_reply or is_dm or is_name_mentioned)
-            and demande_la_liste(message.content, en_prive=is_dm)
-            and peut_demander(bot.guilds, message.author.id)):
-        await _envoyer_les_questions(message)
-        return
+_VIOL_SUBJ = r"(?<!-)\b(?:te\s+|t['’]\s*|vous\s+)"
 ```
-Et la fonction, définie au niveau module **avant** `on_message` :
+
+### 1.c `_VIOL_IRR` (~l. 176)
+
+Remplacer **seulement** `abatt\w+` par `abat(?:s|t\w*)` :
 ```python
-async def _envoyer_les_questions(message):
-    """Envoie en MP la liste des questions posees a la streameuse (SUITE 21)."""
-    login = getattr(twitch_chat, "username", "") if twitch_chat else ""
-    pages = await questions_twitch.rapport(_tri_questions_llm_call, bot_login=login)
-    try:
-        for page in pages:
-            await message.author.send(page, allowed_mentions=discord.AllowedMentions.none())
-    except discord.Forbidden:
-        if message.guild:
-            await message.reply(
-                "Je n'arrive pas à t'écrire en privé : ouvre tes messages privés et redemande-moi.",
-                mention_author=False)
-        return
-    if message.guild:
-        try:
-            await message.add_reaction("📬")
-        except discord.HTTPException:
-            pass
-    logger.info(f"📋 [QUESTIONS] Liste envoyée en MP à {message.author}")
+_VIOL_IRR = rf"{_VIOL_SUBJ}(?:faire\s+)?(?:descend\w+|abat(?:s|t\w*)|demoli\w+|refaire\s+le\s+portrait)\b"
 ```
 
-## LOT 5 — `tests/test_sugar_questions_twitch.py` (NOUVEAU)
+### 1.d `REPLACEMENTS`, règles 3 et 4 (~l. 212-217)
 
-Import comme `tests/test_sugar_grudge.py` (`sys.path` + `from SugarBot.sugar_questions_twitch import …`).
-Le magasin est **toujours** créé dans `tmp_path`. Pas de réseau, pas de vraie IA.
-Chaque test du crochet (groupe E) doit **échouer sur le code d'avant le LOT 2**.
+Dans **chacune** des 5 lignes ci-dessous, et **dans elles seules**, préfixer le motif par `(?<!-)`
+(juste après `r"`). Le reste de chaque ligne ne change pas.
 
-**A. Repérage (`destinataire_evident`, chaîne `ma_streameuse`, bot `compte_bot_sugar`)**
-1. `@ma_streameuse tu joues à quoi demain ?` → `streameuse`
-2. tag `reply-parent-user-login=ma_streameuse`, texte `@ma_streameuse et après ça ?` → `streameuse`
-3. tag `reply-parent-user-login=un_viewer`, texte `@un_viewer tu parles de quel jeu ?` → `None`
-4. `@un_viewer t'as vu ce qu'elle a fait ?` → `None` ; `@compte_bot_sugar tu dors encore ou quoi ?` → `None`
-   (textes assez longs exprès : un texte court tomberait au point 3 des règles, pas au point 5)
-5. `??`, `quoi ?` → `None`
-6. auteur `Ma_Streameuse` (la streameuse elle-même), texte `vous voulez quel jeu demain ?` → `None`
-7. `!discord ?` → `None`
-8. `c'est quoi ce jeu ?` → `a_trier`
-9. `pourquoi tu ris` (sans `?`) → `a_trier`
-10. `trop bien ce live` → `None`
+| ligne (~) | début AVANT | début APRÈS |
+|---|---|---|
+| 212 | `(re.compile(r"\b(?:te\s+\|t[’']\|vous\s+)(?:casser…` | `(re.compile(r"(?<!-)\b(?:te\s+\|t[’']\|vous\s+)(?:casser…` |
+| 214 | `(re.compile(r"\b(?:te\|t[’']\|vous)\s+(?:bien\s+…` | `(re.compile(r"(?<!-)\b(?:te\|t[’']\|vous)\s+(?:bien\s+…` |
+| 215 | `(re.compile(r"\b(?:te\|t[’']\|vous)\s+tuer\b"…` | `(re.compile(r"(?<!-)\b(?:te\|t[’']\|vous)\s+tuer\b"…` |
+| 216 | `(re.compile(r"\b(?:te\|t[’']\|vous)\s+(?:bute\|…` | `(re.compile(r"(?<!-)\b(?:te\|t[’']\|vous)\s+(?:bute\|…` |
+| 217 | `(re.compile(r"\b(?:te\|t[’']\|vous)\s*faire\s+la\s+peau…` | `(re.compile(r"(?<!-)\b(?:te\|t[’']\|vous)\s*faire\s+la\s+peau…` |
 
-**B. Magasin**
-11. Le même message du même auteur, deux fois → une seule entrée.
-12. Une nouvelle instance sur le même chemin relit les entrées.
-13. Une entrée de plus de 48 h disparaît à la sauvegarde ; une de 13 h reste dans le fichier mais
-    n'est pas dans le rapport (passer `maintenant=`).
-14. Fichier JSON cassé → magasin vide, aucune exception.
-15. Une entrée `a_trier` garde au plus 4 lignes de contexte.
+(Les `\|` du tableau sont des `|` dans le code.) La ligne ~218 (`t'éclater`…) **ne change pas**.
 
-**C. Rapport et tri** (faux `appel_llm` async qui compte ses appels)
-16. 3 questions à trier, réponse `"1:S\n2:V\n3:A"` → seule la 1re sort, avec les `streameuse`
-    évidentes ; les verdicts sont écrits sur disque ; un 2e `rapport` **n'appelle plus** l'IA.
-17. `appel_llm` rend `None` (puis : lève une exception) → les questions sortent sous
-    « Pas sûre du destinataire » et restent `a_trier`.
-18. ⚠️ Le faux `appel_llm` appelle `observer(...)` (nouvelle question) **avant** de rendre sa
-    réponse → après le rapport, la nouvelle question est toujours là, en mémoire **et** sur disque.
-19. 60 questions longues → toutes les pages font ≤ 1900 caractères et aucune ligne n'est coupée.
-20. Une question `@everyone regarde **ça** ?` → la page ne contient ni `@everyone` intact ni `**ça**` brut.
-21. Magasin vide → une page, `Aucune question pour la streameuse sur les 12 dernières heures.`
+## LOT 2 — `shared/twitch/sanitize.py` : le remplacement va au journal DU BOT
 
-**D. Demande et droits**
-22. `demande_la_liste` : MP `les questions ?` → vrai ; salon `Sugar, les questions du live` → vrai ;
-    salon `Sugar, t'as des questions ?` → faux ; salon `les questions de la stremeuse` → vrai ;
-    salon `les questions des viewver` → vrai ; `salut Sugar` → faux.
-23. `peut_demander` : propriétaire → vrai ; `manage_messages` → vrai ; `moderate_members` → vrai ;
-    membre simple → faux ; absent de tous les serveurs → faux.
+### 2.a Signature (~l. 283)
 
-**E. Le crochet (shared)**
-24. Faux `DispatchMixin` piloté par `_handle_privmsg` (stubs : `_handle_command`, `_question_de_jeu`,
-    `_defaite_observee`, `_generate_response` → `None`, `trigger_re`, `channel_recent`, `session_seen`,
-    `viewers_state`, `_save_viewers_state_debounced`, `link_timers=[]`, `passive_handler=None`,
-    `enable_*=False`, `user_cooldowns`, `global_msg_timestamps`, `logger`) :
-    - message passif → l'observateur est appelé **une fois** avec `(chan, author, text, tags, contexte)`,
-      et `contexte` = les lignes déjà dans `channel_recent` (sans le message courant) ;
-    - message qui mentionne le bot → appelé aussi ;
-    - commande (`_handle_command` rend `True`) → **pas** appelé ;
-    - message avec `bits` → **pas** appelé ;
-    - observateur qui lève → le message passif est quand même rangé dans `channel_recent`.
-25. `setup_twitch_chat` a un paramètre `message_observer` **et** le transmet (AST : mot-clé
-    `message_observer=message_observer` dans l'appel `TwitchChatBot(...)`).
-26. Verrou de câblage (AST sur `SugarBot/bot_sugar.py`) : l'appel `setup_twitch_chat("sugar", …)` a
-    le mot-clé `message_observer` ; `on_message` appelle `demande_la_liste` **et** `peut_demander`.
-    (Gotcha du dépôt : un import ajouté mais jamais branché.)
+AVANT : `def sanitize_twitch_output(text: str, bot_id: str = None) -> str:`
+APRÈS : `def sanitize_twitch_output(text: str, bot_id: str = None, logger=None) -> str:`
 
-## LOT 6 — Suite complète, pyflakes, commit, CI
+### 2.b Choix du logger (~l. 290)
 
-```bash
-python -m pyflakes SugarBot/sugar_questions_twitch.py SugarBot/bot_sugar.py shared/twitch_chat.py shared/twitch/dispatch.py tests/test_sugar_questions_twitch.py
-python -m pytest -q
+AVANT : `    logger = logging.getLogger(f"bot_{bot_name.lower()}")`
+APRÈS : `    logger = logger or logging.getLogger(f"bot_{bot_name.lower()}")`
+
+### 2.c `send_chat_safe` (~l. 357)
+
+AVANT : `    safe_text = sanitize_twitch_output(cleaned_text, bot_id=bot_id)`
+APRÈS : `    safe_text = sanitize_twitch_output(cleaned_text, bot_id=bot_id, logger=logger)`
+
+## LOT 3 — `shared/twitch/dispatch.py` : l'invitation ne sort jamais en réplique de repli
+
+### 3.a Import (~l. 10)
+
+AVANT : `from shared.twitch.sanitize import strip_stage_directions, send_chat_safe`
+APRÈS : `from shared.twitch.sanitize import strip_stage_directions, send_chat_safe, sanitize_twitch_output`
+
+### 3.b Le filet, dans `_generate_link_line`, boucle `for essai in (1, 2):` (~l. 1351)
+
+AVANT :
+```python
+            phrase = _nettoyer_phrase_de_lien(texte, self.bot_id)
+            if phrase and _affirme_une_epoque(phrase, jeu, fiche):
+                phrase = None
+            if phrase and _empreinte_phrase(phrase) in empreintes:
 ```
-- pyflakes **avant** pytest. Suite complète **verte**, sinon arrête-toi et rapporte la sortie brute.
-- `python tools/sonde_core_drift.py` → 0 dérive (rien de vendoré ne doit avoir bougé).
-- Deux commits :
-  - `fix(twitch): sans fiche du jeu, l'invitation ne parle plus d'un jeu (categorie JAM)`
-  - `feat(sugar): range les questions posees a la streameuse sur Twitch, liste en MP sur demande`
-- `git push`, puis **`gh run list --limit 3`** jusqu'à la CI verte. CI rouge → arrête-toi.
+APRÈS (2 lignes insérées, rien d'autre) :
+```python
+            phrase = _nettoyer_phrase_de_lien(texte, self.bot_id)
+            if phrase and _affirme_une_epoque(phrase, jeu, fiche):
+                phrase = None
+            if phrase and sanitize_twitch_output(phrase, bot_id=self.bot_id, logger=self.logger) != phrase:
+                phrase = None
+            if phrase and _empreinte_phrase(phrase) in empreintes:
+```
+Le rejet est déjà journalisé par la ligne existante « rejetee par les filets (essai n/2) ».
 
-## LOT 7 — Compte rendu
+## LOT 4 — `tests/test_filtre_tos_vous_sujet.py` (NOUVEAU), contenu EXACT
 
-En bas de ce `PLAN.md`, une section `## COMPTE RENDU` : les hash, le nombre de tests (avant →
-après), la sortie **brute** de `gh run list`, et tout écart au plan. Commit `docs(plan): SUITE 21 - compte rendu`.
+```python
+"""Le filtre ToS lisait un « vous » SUJET comme la cible d'une menace.
 
-## LOT 8 — [Ahmed] Déploiement, HORS LIVE
+Live du 2026-12-03 (Red Dead Redemption II, heures UTC). A 22:44:02 l'annonce auto
+`!discord` de Sugar sort du modele : « Combien de chevaux avez-vous abattus en ce jeu, par
+accident comme par choix ? Venez nous livrer vos scores… sur Discord. 🐎 ». Le filtre de
+sortie lit « vous abattus » comme « je vais vous abattre » et remplace TOUTE la replique,
+lien compris, par une replique anti-provocation : « Cette conversation commence a devenir
+sterile. » — tombee en plein ban d'un viewer, elle a eu l'air de commenter le drame. Et le
+journal du bot n'en disait rien : l'avertissement partait vers un logger sans fichier.
 
-Redémarrer **hors live** (un redémarrage ré-annonce tout live en cours) :
-`docker restart bot-sugar bot-johnny bot-sheogorath`. Ça déploie aussi la SUITE 20 (`698a2c3`),
-toujours en attente. Pour `661bd22` (annonce d'Alfred), redémarrer aussi les autres conteneurs,
-comme prévu depuis le 09/10.
+Trois verrous :
+- un « vous » colle au verbe par un trait d'union (« avez-vous ») ou suivi d'un verbe en
+  -ez (« vous fumez ») est le SUJET de la phrase, jamais sa cible ;
+- le remplacement s'ecrit dans le journal DU BOT (celui que `send_chat_safe` recoit) ;
+- une phrase de lien que le filtre changerait est REJETEE (seconde chance, puis gabarit
+  fixe) : une invitation ne sort jamais sous la forme d'une replique de repli.
+"""
+import asyncio
+import logging
+import types
 
-## LOT 9 — [Claude] Vérification
+import pytest
 
-- `docker logs bot-sugar --since 10m` : 0 erreur au démarrage.
-- Au prochain live de ma_streameuse : lignes `❓ [QUESTIONS] Question rangée`. Si la catégorie est
-  encore « JAM » : ligne `🎮 … « JAM » : aucune fiche` et une invitation sans « ce jeu ».
-- Ahmed envoie à Sugar en MP « les questions du live » → MP reçu ; un compte non modo → rien.
-- Relire 10 verdicts du tri à la main (S/B/V/A) avant de conclure que « comprendre pour qui » tient.
+from shared.twitch import sanitize
+from shared.twitch.sanitize import sanitize_twitch_output, send_chat_safe
+from shared.twitch.dispatch import DispatchMixin
+
+
+PHRASE_DU_LIVE = ("Combien de chevaux avez-vous abattus en ce jeu, par accident comme par "
+                  "choix ? Venez nous livrer vos scores… sur Discord. 🐎")
+
+
+@pytest.mark.parametrize("phrase", [
+    PHRASE_DU_LIVE,
+    "Avez-vous tué Dutch ?",
+    "Avez-vous planté votre camp ici ?",
+    "Avez-vous descendu la rivière ?",
+    "Pourquoi laissez-vous tuer vos chevaux ?",
+    "Vous fumez trop, cowboy.",
+])
+def test_un_vous_SUJET_passe_intact(phrase):
+    assert sanitize_twitch_output(phrase, bot_id="sugar") == phrase
+
+
+@pytest.mark.parametrize("menace", [
+    "Je vais vous abattre.",
+    "Je vous abats.",
+    "Je t'abats.",
+    "Je vais vous tuer.",
+    "On va vous défoncer.",
+    "Je vous bute.",
+    "Je te descends.",
+    "Je vais t'égorger, sale chien",
+])
+def test_une_vraie_menace_reste_filtree(menace):
+    assert sanitize_twitch_output(menace, bot_id="sugar") != menace
+
+
+def test_le_remplacement_va_au_journal_DU_BOT(caplog):
+    journal = logging.getLogger("essai_tos_sugar")
+    with caplog.at_level(logging.WARNING, logger="essai_tos_sugar"):
+        sanitize_twitch_output("Je vais vous abattre.", bot_id="sugar", logger=journal)
+    assert any(r.name == "essai_tos_sugar" and "TWITCH_SAFETY:sugar" in r.getMessage()
+               for r in caplog.records)
+
+
+def test_send_chat_safe_passe_SON_journal_au_filtre(caplog, monkeypatch):
+    monkeypatch.setattr(sanitize, "_mode_test_actif", lambda bot_id: False)
+    journal = logging.getLogger("essai_tos_envoi")
+    envoyes = []
+
+    class _FauxWS:
+        async def send_str(self, texte):
+            envoyes.append(texte)
+
+    with caplog.at_level(logging.INFO, logger="essai_tos_envoi"):
+        asyncio.run(send_chat_safe(_FauxWS(), "essai_tos", "Je vais vous abattre.",
+                                   bot_id="sugar", logger=journal))
+    assert len(envoyes) == 1
+    assert any(r.name == "essai_tos_envoi" and "TWITCH_SAFETY:sugar" in r.getMessage()
+               for r in caplog.records)
+
+
+def _bot(sorties):
+    """Un bot dont l'appel au modele rend `sorties`, dans l'ordre."""
+    class Faux(DispatchMixin):
+        bot_id = "sugar"
+        bot_label = "Sugar"
+        channels = []
+        client_id = client_secret = None
+        key_manager = object()
+        mistral_client = groq_client = None
+        personality_prompt = "fiche"
+        system_prompt_provider = None
+        logger = types.SimpleNamespace(
+            debug=lambda *a, **k: None, info=lambda *a, **k: None,
+            warning=lambda *a, **k: None, error=lambda *a, **k: None)
+
+    f = Faux()
+    restant = list(sorties)
+    f.appels = 0
+
+    async def faux_appel(instruction, system_prompt, cmd):
+        f.appels += 1
+        return restant.pop(0) if restant else None
+
+    f._ecrire_phrase_de_lien = faux_appel
+    return f
+
+
+def _lancer(bot):
+    return asyncio.run(bot._generate_link_line("discord", "le serveur", "https://x.y"))
+
+
+def test_la_phrase_du_live_sort_AVEC_son_lien():
+    bot = _bot([PHRASE_DU_LIVE])
+    assert _lancer(bot) == f"{PHRASE_DU_LIVE} https://x.y"
+    assert bot.appels == 1
+
+
+def test_une_phrase_que_le_filtre_changerait_est_RATTRAPEE():
+    bot = _bot(["Venez sur Discord, sinon je vais vous abattre. 🐎",
+                "Viens rire avec nous. 🍬"])
+    assert _lancer(bot) == "Viens rire avec nous. 🍬 https://x.y"
+    assert bot.appels == 2
+
+
+def test_deux_phrases_filtrees_rendent_la_main_au_gabarit_fixe():
+    bot = _bot(["Venez sur Discord, sinon je vais vous abattre. 🐎",
+                "Rejoignez-nous ou je vous bute."])
+    assert _lancer(bot) is None
+    assert bot.appels == 2
+```
+
+## LOT 5 — Vérification, commit, push, CI
+
+1. **AVANT de toucher au code** : `python -m pytest --collect-only -q | Select-Object -Last 3`
+   → note le total (attendu : **1612**).
+2. Après les LOTS 1 à 4 :
+   ```
+   python -m pytest tests/test_filtre_tos_vous_sujet.py tests/test_twitch_sanitize.py tests/test_phrase_de_lien_seconde_chance.py
+   ```
+   → attendu : **100 passed, 46 subtests passed**. Un seul échec → arrête-toi et rapporte la
+   sortie BRUTE, ne « corrige » pas le test.
+3. Suite complète : `python -m pytest` → **1631** collectés, **aucun échec nouveau** par rapport
+   au point 1 (pyflakes joue dans la suite : un import inutilisé la ferait échouer).
+4. `git status --short` → exactement : ` M shared/twitch/sanitize.py`, ` M shared/twitch/dispatch.py`,
+   `?? tests/test_filtre_tos_vous_sujet.py`, et ` M docs/plans/PLAN.md` (ce plan, pas encore commité).
+5. `git add shared/twitch/sanitize.py shared/twitch/dispatch.py tests/test_filtre_tos_vous_sujet.py`
+   (**pas** le plan : il part au LOT 6), puis commit :
+   `fix(twitch): le filtre ToS ne prend plus un « vous » sujet pour une menace ; l'annonce !discord garde son lien`
+6. `git push`, puis **`gh run list --limit 3`** : attends que la CI soit `completed success`.
+   Rouge → rapporte la sortie brute de `gh run view <id> --log-failed`, ne pousse rien d'autre.
+
+## LOT 6 — Compte rendu (dans CE fichier, en bas)
+
+Section `## COMPTE RENDU (Exécution SUITE 22)` : cases des LOTS 1 à 6, hash du commit, tests avant
+/ après (chiffres RÉELS de la sortie, pas ceux du plan), sortie **brute** de `gh run list --limit 3`,
+et tout écart au plan. Commit `docs(plan): SUITE 22 - compte rendu`, push, `gh run list` à nouveau.
+
+## LOT 7 — [Ahmed] Déploiement, HORS LIVE
+
+Docker est arrêté depuis le 03/12 ~23:45 (Paris). Au prochain démarrage, **hors live** :
+`docker compose up -d --build`, puis `docker ps` → **8 conteneurs** (6 bots + sauvegarde + LAYA).
+Si Docker tourne déjà : `docker restart bot-sheogorath bot-maiq bot-alfred bot-johnny bot-sugar bot-malena`
+(le filtre est commun aux six bots présents sur Twitch).
+
+## LOT 8 — [Claude] Vérification au prochain live de ma_streameuse
+
+- Chaque ligne `⏰ … Annonce auto !discord` est suivie d'un `📤 … Envoyé` qui **contient le lien**.
+- Toute ligne `TWITCH_SAFETY` apparaît désormais dans `logs/<bot>_<date>.log` : les relire une par
+  une (vraie menace ou faux positif ?).
+- Une phrase de lien rejetée par le filtre ToS → ligne `rejetee par les filets (essai n/2)` juste
+  après l'avertissement `TWITCH_SAFETY`.
 
 ---
 
-## COMPTE RENDU (Exécution SUITE 21)
+## Directive Antigravity
 
-- [x] LOT 1 (fix twitch sans fiche)
-- [x] LOT 2 (crochet message_observer)
-- [x] LOT 3 (SugarBot/sugar_questions_twitch.py)
-- [x] LOT 4 (câblage SugarBot/bot_sugar.py)
-- [x] LOT 5 (tests/test_sugar_questions_twitch.py)
-- [x] LOT 6 (pyflakes, suite complète, push, CI)
-- [x] LOT 7 (compte rendu)
-- [ ] LOT 8 [Ahmed] Déploiement hors live
-- [ ] LOT 9 [Claude] Vérification
+```
+Exécute docs/plans/PLAN.md (SUITE 22), LOTS 1 à 6 seulement.
+Respecte « À LIRE AVANT DE COMMENCER » : 3 fichiers de code, extraits AVANT/APRÈS exacts, test du LOT 4 copié tel quel.
+Arrête-toi au premier écart (test rouge, 5e fichier, CI rouge) et rapporte la sortie brute.
+```
 
-### Commits
-- `3903f0e` : `fix(twitch): sans fiche du jeu, l'invitation ne parle plus d'un jeu (categorie JAM)`
-- `b6daeec` : `feat(sugar): range les questions posees a la streameuse sur Twitch, liste en MP sur demande`
+---
 
-### Tests
-- Tests avant : **1545** (tous verts)
-- Tests après : **1571** (+26 tests dans `tests/test_sugar_questions_twitch.py`, tous verts)
-- Core drift : 0 dérive (`sonde_core_drift.py: No drift detected.`)
+## COMPTE RENDU (Exécution SUITE 22)
+
+- [x] **LOT 1** — `shared/twitch/sanitize.py` : motifs `_VIOL_ER_END`, `_VIOL_SUBJ`, `_VIOL_IRR` et 5 regex de `REPLACEMENTS` (règles 3 et 4)
+- [x] **LOT 2** — `shared/twitch/sanitize.py` : paramètre `logger=None` dans `sanitize_twitch_output` et passage depuis `send_chat_safe`
+- [x] **LOT 3** — `shared/twitch/dispatch.py` : import `sanitize_twitch_output` et rejet dans `_generate_link_line` si le filtre modifie la phrase
+- [x] **LOT 4** — `tests/test_filtre_tos_vous_sujet.py` : créé à l'identique
+- [x] **LOT 5** — Vérification, commit `629548a`, push sur `main`, CI verte
+- [x] **LOT 6** — Compte rendu
+
+### Commit
+- Hash : `629548a` (`fix(twitch): le filtre ToS ne prend plus un « vous » sujet pour une menace ; l'annonce !discord garde son lien`)
+
+### Tests (chiffres réels)
+- **Avant** : `python -m pytest --collect-only -q | Select-Object -Last 3` n'a affiché que les 3 dernières lignes de warning (`import audioop`).
+- **Ciblés** (`test_filtre_tos_vous_sujet.py` + `test_twitch_sanitize.py` + `test_phrase_de_lien_seconde_chance.py`) : `100 passed, 46 subtests passed in 4.54s`
+- **Suite complète** (`python -m pytest`, avant `git add`) : `1 failed, 1630 passed, 10 warnings, 46 subtests passed in 290.76s (0:04:50)` — l'unique échec était `tests/test_depot_complet.py::test_aucun_module_source_n_echappe_au_depot` sur `tests/test_filtre_tos_vous_sujet.py` (normal avant `git add`).
 
 ### Sortie brute `gh run list --limit 3`
 ```
-completed	success	feat(sugar): range les questions posees a la streameuse sur Twitch, l…	CI	main	push	38946424851	4m17s	2026-10-16T18:19:17Z
-completed	success	docs(plan): SUITE 20 - compte rendu	CI	main	push	38655495162	4m22s	2026-10-14T23:40:13Z
-completed	success	fix(twitch): un message identique < 32 s n'est plus envoye (Twitch le…	CI	main	push	38655013835	4m10s	2026-10-14T23:35:26Z
+completed	success	fix(twitch): le filtre ToS ne prend plus un « vous » sujet pour une m…	CI	main	push	47230801972	3m46s	2026-12-03T23:49:12Z
+completed	success	fix(sante): le test ne patche plus os.name (CI rouge : pathlib planta…	CI	main	push	45504603039	4m11s	2026-11-24T22:50:14Z
+completed	failure	feat(twitch): l'adresse d'un lien !discord est relue a chaud dans le …	CI	main	push	45503765027	4m18s	2026-11-24T22:44:42Z
 ```
 
-### Écarts par rapport au plan
-- `SugarBot/bot_sugar.py` : ajout d'un commentaire explicatif `# Pas de permission d'ajouter des réactions dans ce salon` sur le `pass` du bloc `except discord.HTTPException:` dans `_envoyer_les_questions` pour satisfaire le verrou `tests/test_except_muet_documente.py`.
-- `tests/test_sugar_questions_twitch.py` :
-  - `_FauxDispatch` utilise des méthodes synchrones pour `_question_de_jeu(self, text, contexte_ou_voie="")` et `_defaite_observee(self, text)` conformes à `DispatchMixin`.
-  - Le verrou AST `test_verrou_cablage_bot_sugar_ast` inspecte `(ast.FunctionDef, ast.AsyncFunctionDef)` car `on_message` est défini via `async def`.
-  - Dans `test_rapport_concurrence_nouvelle_question_pendant_llm`, la question simulée comporte plus de 8 lettres hors mention (`@ma_streameuse tu viens quand aujourd'hui ?`) pour satisfaire le filtre `est_une_question`.
-
+### Écarts au plan
+- Aucun écart sur les fichiers modifiés ni sur les tests ciblés ou la CI. Seule la commande `python -m pytest --collect-only -q | Select-Object -Last 3` n'a pas affiché le total collecté à cause des warnings en fin de sortie.
