@@ -7,7 +7,7 @@ import collections
 import asyncio
 import contextvars
 from datetime import datetime
-from shared.twitch.sanitize import strip_stage_directions, send_chat_safe
+from shared.twitch.sanitize import strip_stage_directions, send_chat_safe, sanitize_twitch_output
 from shared.twitch.llm import ANTI_INJECTION_GUARD
 
 # Canal d'ou vient la commande (ou l'annonce auto) en cours d'execution. Les callbacks de
@@ -1349,6 +1349,8 @@ class DispatchMixin:
                 return None          # panne franche : le gabarit fixe, tout de suite
             phrase = _nettoyer_phrase_de_lien(texte, self.bot_id)
             if phrase and _affirme_une_epoque(phrase, jeu, fiche):
+                phrase = None
+            if phrase and sanitize_twitch_output(phrase, bot_id=self.bot_id, logger=self.logger) != phrase:
                 phrase = None
             if phrase and _empreinte_phrase(phrase) in empreintes:
                 self.logger.info(

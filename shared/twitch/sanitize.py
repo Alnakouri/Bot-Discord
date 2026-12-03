@@ -166,14 +166,14 @@ _VIOL_ER_ROOTS = (
     r"tabass|latt|cogn|pulveris|achev|mutil|lynch|scalp|castr|charcut|eclat|viol|"
     r"defigur|estropi|amoch|tu"
 )
-_VIOL_ER_END = r"(?:er|e|es|ez|ent|ais|ait|era|eras|erai|erais|erait|ee|ees)"
+_VIOL_ER_END = r"(?:er|e|es|ent|ais|ait|era|eras|erai|erais|erait|ee|ees)"
 # Sujet-cible d'une menace : "te " / "vous " (avec espace) ou "t'" élidé devant voyelle
 # (t'égorger, t'exploser) — l'élision colle l'apostrophe au verbe, sans espace.
-_VIOL_SUBJ = r"\b(?:te\s+|t['’]\s*|vous\s+)"
+_VIOL_SUBJ = r"(?<!-)\b(?:te\s+|t['’]\s*|vous\s+)"
 # Terminaisons de menace : "je vais te buter", "je te bute", "on va te défoncer", "t'égorger"...
 _VIOL_ER = rf"{_VIOL_SUBJ}(?:bien\s+|faire\s+)?(?:{_VIOL_ER_ROOTS}){_VIOL_ER_END}\b"
 # Verbes irréguliers (-re / -ir) + coups sur une partie du corps.
-_VIOL_IRR = rf"{_VIOL_SUBJ}(?:faire\s+)?(?:descend\w+|abatt\w+|demoli\w+|refaire\s+le\s+portrait)\b"
+_VIOL_IRR = rf"{_VIOL_SUBJ}(?:faire\s+)?(?:descend\w+|abat(?:s|t\w*)|demoli\w+|refaire\s+le\s+portrait)\b"
 _VIOL_BODY = (
     r"\b(?:te\s+|t['’]|vous\s+)?(?:cass|pet|explos|fracass|defonc|refai|ouvr|arrach)\w*\s+"
     r"(?:la|le|les|ta|ton|tes)\s+(?:gueule|tete|machoire|dents?|nez|jambes?|bras|os|"
@@ -209,12 +209,12 @@ REPLACEMENTS = [
     # 2. Dans les dents
     (re.compile(r"\bdans\s+les\s+dents\b", re.IGNORECASE), "en pleine figure"),
     # 3. Coups sur une partie du corps ("te casser la gueule"...) → réécriture soft
-    (re.compile(r"\b(?:te\s+|t[’']|vous\s+)(?:casser|p[eé]ter|exploser|d[eé]foncer|fracasser|refaire|ouvrir|arracher|[eé]clater|d[eé]monter|ratatiner)\s+(?:la|le|les|ta|ton|tes)\s+(?:gueule|t[eê]te|m[aâ]choire|dents?|nez|jambes?|bras|tronche|face|cr[aâ]ne|os|rotules?)\b", re.IGNORECASE), "te remettre les idées en place"),
+    (re.compile(r"(?<!-)\b(?:te\s+|t[’']|vous\s+)(?:casser|p[eé]ter|exploser|d[eé]foncer|fracasser|refaire|ouvrir|arracher|[eé]clater|d[eé]monter|ratatiner)\s+(?:la|le|les|ta|ton|tes)\s+(?:gueule|t[eê]te|m[aâ]choire|dents?|nez|jambes?|bras|tronche|face|cr[aâ]ne|os|rotules?)\b", re.IGNORECASE), "te remettre les idées en place"),
     # 4. Te buter / te défoncer / te tuer / te crever… (verbes en -er, forme infinitive/présent)
-    (re.compile(r"\b(?:te|t[’']|vous)\s+(?:bien\s+|faire\s+)?(?:buter|d[eé]foncer|frapper|exploser|d[eé]monter|crever|[eé]gorger|saigner|planter|flinguer|poignarder|trancher|massacrer|fracasser|tabasser|pulv[eé]riser|mutiler|[eé]clater|d[eé]figurer)\b", re.IGNORECASE), "te remettre à ta place"),
-    (re.compile(r"\b(?:te|t[’']|vous)\s+tuer\b", re.IGNORECASE), "te remettre à ta place"),
-    (re.compile(r"\b(?:te|t[’']|vous)\s+(?:bute|d[eé]fonce|frappe|explose|d[eé]monte|cr[eè]ve|[eé]gorge|saigne|plante|flingue|tranche|massacre|fracasse|tabasse|[eé]clate)\b", re.IGNORECASE), "te remet à ta place"),
-    (re.compile(r"\b(?:te|t[’']|vous)\s*faire\s+la\s+peau\b", re.IGNORECASE), "te donner une bonne leçon"),
+    (re.compile(r"(?<!-)\b(?:te|t[’']|vous)\s+(?:bien\s+|faire\s+)?(?:buter|d[eé]foncer|frapper|exploser|d[eé]monter|crever|[eé]gorger|saigner|planter|flinguer|poignarder|trancher|massacrer|fracasser|tabasser|pulv[eé]riser|mutiler|[eé]clater|d[eé]figurer)\b", re.IGNORECASE), "te remettre à ta place"),
+    (re.compile(r"(?<!-)\b(?:te|t[’']|vous)\s+tuer\b", re.IGNORECASE), "te remettre à ta place"),
+    (re.compile(r"(?<!-)\b(?:te|t[’']|vous)\s+(?:bute|d[eé]fonce|frappe|explose|d[eé]monte|cr[eè]ve|[eé]gorge|saigne|plante|flingue|tranche|massacre|fracasse|tabasse|[eé]clate)\b", re.IGNORECASE), "te remet à ta place"),
+    (re.compile(r"(?<!-)\b(?:te|t[’']|vous)\s*faire\s+la\s+peau\b", re.IGNORECASE), "te donner une bonne leçon"),
     (re.compile(r"\b(?:t'éclater|t’éclater|t’exploser|t'exploser)\b", re.IGNORECASE), "te calmer"),
     # 5. Slurs vulgaires / homophobes courants → terme méprisant neutre (message conservé)
     (re.compile(r"\b(fi[ls]s?\s+de\s+pute|salope?|p[eé]d[eé]|pd|tarlouze|tapette|tantouze|gouine|travelo|con+ard|pute)\b", re.IGNORECASE), "pauvre type"),
@@ -280,14 +280,14 @@ DOXX_CHECK_PATTERNS = [
     r"\bi\s+know\s+where\s+you\s+live\b", r"\byour\s+address\s+is\b",
 ]
 
-def sanitize_twitch_output(text: str, bot_id: str = None) -> str:
+def sanitize_twitch_output(text: str, bot_id: str = None, logger=None) -> str:
     """Filtre de sortie ToS Twitch. Réécrit ou remplace par un fallback
     les menaces de violence réelle et les propos haineux."""
     import random
     import logging
     
     bot_name = bot_id or "unknown"
-    logger = logging.getLogger(f"bot_{bot_name.lower()}")
+    logger = logger or logging.getLogger(f"bot_{bot_name.lower()}")
     
     # 1. Appliquer les réécritures soft
     modified_text = text
@@ -354,7 +354,7 @@ async def send_chat_safe(ws, chan, text, *, bot_id=None, logger=None):
     # 1. Nettoyer les stage directions/balises
     cleaned_text = strip_stage_directions(text)
     # 2. Appliquer la sécurité ToS
-    safe_text = sanitize_twitch_output(cleaned_text, bot_id=bot_id)
+    safe_text = sanitize_twitch_output(cleaned_text, bot_id=bot_id, logger=logger)
     tag = f"TWITCH_CHAT:{bot_id}" if bot_id else "TWITCH"
     # 3. Pas de doublon que Twitch jetterait (le meme texte est deja dans le chat, juste au-dessus)
     cle = (bot_id, chan.lower())
