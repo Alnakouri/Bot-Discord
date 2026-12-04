@@ -286,3 +286,50 @@ def test_un_token_valide_enregistre_l_identite_du_compte(tmp_path, monkeypatch):
     assert etat == "ok"
     assert sonde._COMPTES_TWITCH["SugarBot"] == {"user_id": "42", "login": "compte_bot_sugar",
                                                  "client_id": "app"}
+
+
+# ---------------------------------------------------------------------------
+# Lue chaque jour par la sonde de sante : une cle n'est MORTE que si le fournisseur la refuse
+# ---------------------------------------------------------------------------
+#
+# 2026-12-04 : tools/sonde_sante.py rejoue la vitalite une fois par jour et notifie.
+# Un reseau coupe, un 429 ou un 5xx ne disent rien de la cle : les compter morts, c'est
+# une notification « cle morte » pour chaque coupure de box.
+
+def test_seul_un_refus_du_fournisseur_tue_une_cle():
+    assert all(sonde._cle_morte(c) for c in (400, 401, 403, 404))
+    assert not any(sonde._cle_morte(c) for c in (200, 408, 429, 500, 503, "URLError", "TimeoutError"))
+
+
+def test_twitch_injoignable_n_est_pas_un_token_revoque(tmp_path, monkeypatch):
+    import time
+    _pose_data(tmp_path, monkeypatch, json.dumps({
+        "access_token": "vivant", "refresh_token": "r",
+        "expires_at": time.time() + 3600}))
+    monkeypatch.setattr(sonde, "_valider_twitch", lambda jeton: ("URLError", b"", 1))
+    etat, detail = sonde.token_twitch_vivant("JohnnyBot")
+    assert etat == "injoignable", detail
+
+
+def _une_seule_cle(monkeypatch, code, corps=b'{"message": "401: Unauthorized"}'):
+    monkeypatch.setattr(sonde, "BOTS", ["MalenaBot"])
+    monkeypatch.setattr(sonde, "_lire_env_du_bot", lambda bot: {"DISCORD_TOKEN": "faux-discord"})
+    monkeypatch.setattr(sonde, "_http", lambda url, entetes=None, corps_=None: (code, corps, 1))
+
+
+def test_la_vitalite_rend_les_cles_mortes_sans_la_reponse_du_fournisseur(monkeypatch):
+    _une_seule_cle(monkeypatch, 401, b'{"message": "cle faux-discord invalide"}')
+    morts = sonde.vitalite(afficher=False)
+    assert morts == [("MalenaBot", "DISCORD_TOKEN", "HTTP 401")]
+    assert "faux-discord" not in repr(morts)
+
+
+def test_la_vitalite_ne_tue_pas_une_cle_quand_le_reseau_est_coupe(monkeypatch):
+    _une_seule_cle(monkeypatch, "URLError", b"")
+    assert sonde.vitalite(afficher=False) == []
+
+
+def test_une_cle_posee_chez_deux_bots_est_un_partage():
+    par_cle = {"GROQ_API_KEY": {"aaa": ["JohnnyBot", "MalenaBot"], "bbb": ["Alfred"]},
+               "DISCORD_TOKEN": {"ccc": ["Alfred"], "ddd": ["MalenaBot"]}}
+    assert sonde.cles_partagees(par_cle) == [("GROQ_API_KEY", ["JohnnyBot", "MalenaBot"])]

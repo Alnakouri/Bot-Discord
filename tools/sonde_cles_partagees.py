@@ -37,7 +37,7 @@ Sans --vitalite, ce partage-la reste invisible.
 
 Elle n'est pas dans la suite de tests a dessein : les cles ne sont pas dans le depot,
 donc la CI ne peut pas la jouer. Elle se lance a la main, ou apres avoir touche a un
-.env.
+.env — et `tools/sonde_sante.py` la rejoue une fois par jour (partage + vitalite).
 """
 import argparse
 import hashlib
@@ -245,6 +245,10 @@ def token_twitch_vivant(bot):
         _COMPTES_TWITCH[bot] = {"user_id": d.get("user_id"), "login": d.get("login"),
                                 "client_id": d.get("client_id")}
         return "ok", str(d.get("login")) + ", expire dans " + str(d.get("expires_in")) + " s"
+    if not isinstance(code, int):
+        # Reseau coupe : Twitch n'a rien dit du token. Sans ce cas, un token frais sortait
+        # « revoque cote Twitch ? » (la sonde de sante le lit chaque jour).
+        return "injoignable", "Twitch injoignable (" + str(code) + ") — rien a conclure"
 
     echeance = donnees.get("expires_at") or 0
     depuis = int(time.time() - echeance)
@@ -318,30 +322,44 @@ def _detail(nom, code, corps):
     return "ok"
 
 
-def vitalite():
-    """Interroge chaque fournisseur. Rend le nombre de cles mortes."""
-    morts = 0
-    print("\n=== Vitalite (lecture seule) ===")
+def _cle_morte(code):
+    """Le fournisseur REFUSE la cle (4xx). Un reseau coupe (code = nom d'exception), un
+    429 ou un 5xx ne disent rien de la cle : les compter morts, c'est crier pour rien."""
+    return isinstance(code, int) and 400 <= code < 500 and code not in (408, 429)
+
+
+def vitalite(afficher=True):
+    """Interroge chaque fournisseur. Rend [(bot, nom, motif)] des cles mortes.
+
+    Le motif ne cite jamais la reponse du fournisseur, seulement son code : la sonde de
+    sante l'ecrit dans data/sante.json, que le dashboard affiche.
+    """
+    sortie = print if afficher else (lambda *a, **k: None)
+    morts = []
+    sortie("\n=== Vitalite (lecture seule) ===")
     for bot in BOTS:
         valeurs = _lire_env_du_bot(bot)
         if valeurs is None:
             continue
-        print("\n  " + bot)
+        sortie("\n  " + bot)
         for nom, url, entetes, corps in _sondes(valeurs):
             code, rep, ms = _http(url, entetes, corps)
-            vivant = code == 200
-            morts += 0 if vivant else 1
-            print("    {:22} {} {:>5} {:>6} ms  {}".format(
-                nom, "OK  " if vivant else "MORT", str(code), ms, _detail(nom, code, rep)))
+            marque = "OK  " if code == 200 else ("MORT" if _cle_morte(code) else "?   ")
+            if _cle_morte(code):
+                morts.append((bot, nom, "HTTP " + str(code)))
+            sortie("    {:22} {} {:>5} {:>6} ms  {}".format(
+                nom, marque, str(code), ms, _detail(nom, code, rep)))
 
         if valeurs.get("TWITCH_OAUTH_TOKEN"):
             etat, detail = token_twitch_vivant(bot)
             # Seul 'mort' compte : 'perime' est le fonctionnement normal d'un token de
             # 4 h que le bot rafraichira lui-meme (cf. token_twitch_vivant).
-            morts += 1 if etat == "mort" else 0
-            print("    {:22} {:9} {:11} {}".format(
+            if etat == "mort":
+                morts.append((bot, "TWITCH (data/)", detail))
+            sortie("    {:22} {:9} {:11} {}".format(
                 "TWITCH (data/)",
-                {"ok": "OK  ", "perime": "perime", "mort": "MORT", "absent": "-"}[etat],
+                {"ok": "OK  ", "perime": "perime", "mort": "MORT", "absent": "-",
+                 "injoignable": "?   "}[etat],
                 "live" if etat == "ok" else "", detail))
             # Le secours, c'est le REFRESH token du .env, pas son token d'acces.
             # On ne teste donc PAS TWITCH_OAUTH_TOKEN : perime toutes les ~4 h, il
@@ -349,22 +367,15 @@ def vitalite():
             etat_a, detail_a = amorce_env_reutilisable(bot, valeurs)
             marque = {"ok": "OK  ", "perimee": "A REFAIRE", "absente": "ABSENTE"}
             if etat_a != "sans objet":
-                print("    {:22} {:9} secours      {}".format(
+                sortie("    {:22} {:9} secours      {}".format(
                     "  .env (amorce)", marque[etat_a], detail_a))
     return morts
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--strict", action="store_true",
-                    help="code de sortie 1 si une cle est partagee ou morte")
-    ap.add_argument("--vitalite", action="store_true",
-                    help="interroge chaque fournisseur (lecture seule, ~25 appels)")
-    args = ap.parse_args()
-
-    par_cle = defaultdict(lambda: defaultdict(list))   # nom -> empreinte -> [bots]
+def empreintes_par_cle():
+    """({nom: {empreinte: [bots]}}, {bot: [cles attendues absentes]}), hors ligne."""
+    par_cle = defaultdict(lambda: defaultdict(list))
     manquants = defaultdict(list)
-
     for bot in BOTS:
         valeurs = _lire_env_du_bot(bot)
         if valeurs is None:
@@ -376,8 +387,26 @@ def main():
                 par_cle[nom][empreinte(valeur)].append(bot)
             elif nom in ("MISTRAL_API_KEY", "GROQ_API_KEY", "GEMINI_KEY_1", "DISCORD_TOKEN"):
                 manquants[bot].append(nom)
+    return par_cle, manquants
 
-    partages = []
+
+def cles_partagees(par_cle):
+    """[(nom, [bots])] : chaque cle posee chez plus d'un bot."""
+    return [(nom, bots) for nom in CLES_SURVEILLEES
+            for bots in par_cle.get(nom, {}).values() if len(bots) > 1]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--strict", action="store_true",
+                    help="code de sortie 1 si une cle est partagee ou morte")
+    ap.add_argument("--vitalite", action="store_true",
+                    help="interroge chaque fournisseur (lecture seule, ~25 appels)")
+    args = ap.parse_args()
+
+    par_cle, manquants = empreintes_par_cle()   # nom -> empreinte -> [bots]
+    partages = cles_partagees(par_cle)
+
     print("\n=== Empreintes par fournisseur (jamais la cle) ===")
     for nom in CLES_SURVEILLEES:
         if nom not in par_cle:
@@ -386,15 +415,13 @@ def main():
         for emp, bots in sorted(par_cle[nom].items(), key=lambda kv: -len(kv[1])):
             marque = "  <<< PARTAGEE" if len(bots) > 1 else ""
             print(f"    {emp}  {', '.join(bots)}{marque}")
-            if len(bots) > 1:
-                partages.append((nom, bots))
 
     if manquants:
         print("\n=== Cles attendues et absentes ===")
         for bot, noms in manquants.items():
             print(f"  {bot} : {', '.join(noms)}")
 
-    morts = vitalite() if args.vitalite else 0
+    morts = vitalite() if args.vitalite else []
     if args.vitalite:
         partages += comptes_twitch_partages(_COMPTES_TWITCH)
     else:
@@ -403,7 +430,7 @@ def main():
 
     print()
     if morts:
-        print(str(morts) + " cle(s) ne repondent plus. Une cle morte ne se voit pas :")
+        print(str(len(morts)) + " cle(s) ne repondent plus. Une cle morte ne se voit pas :")
         print("  la cascade bascule d'un echelon, et personne ne remarque rien.")
     if partages:
         print("VIOLATION DE LA REGLE : une cle par bot, pas de partage.")

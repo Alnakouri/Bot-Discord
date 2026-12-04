@@ -13,7 +13,12 @@ Ce qui est verifie :
   2. la derniere sauvegarde de `bots-sauvegarde` a moins de 26 h (elle tourne toutes les
      24 h, verifiee chaque heure : 25 h au pire) ;
   3. chaque lien Discord des `link_commands` de data/twitch_config.json est vivant, et
-     n'expire pas dans les 7 jours.
+     n'expire pas dans les 7 jours ;
+  4. une fois par jour : aucune cle API partagee entre deux bots, et aucune cle refusee
+     par son fournisseur (tools/sonde_cles_partagees.py, en lecture seule). Ajoute le
+     2026-12-04 : la regle « une cle par bot » ne se verifiait qu'a la main, et une cle
+     revoquee ne se voit pas — la cascade bascule et le bot se tait le jour ou l'on
+     compte dessus.
 
 ⚠️ DOCKER ARRETE N'EST PAS UNE PANNE. Docker AutoStart est coupe EXPRES (decision du
 proprietaire : le PC demarre plus vite). Crier toutes les heures parce que Docker dort,
@@ -34,6 +39,7 @@ l'hote, sans le venv des bots. Elle n'est pas dans pytest (il faut Docker et le 
 sa logique de decision, elle, l'est : tests/test_sonde_sante.py.
 """
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -53,6 +59,7 @@ SAUVEGARDE_GRACE_MIN = 30      # une sauvegarde part au demarrage : lui laisser 
 BOUCLE_MIN_REDEMARRAGES = 3
 BOUCLE_FENETRE_MIN = 10
 LIEN_PREAVIS_JOURS = 7
+CLES_INTERVALLE = timedelta(hours=24)   # ~25 appels fournisseurs : une fois par jour suffit
 
 _WINDOWS = os.name == "nt"   # point d'injection des tests (ne JAMAIS patcher os.name : pathlib en depend)
 _SANS_FENETRE = 0x08000000 if _WINDOWS else 0   # CREATE_NO_WINDOW (pythonw)
@@ -217,7 +224,53 @@ def problemes_lien(bot, cmd, code, verdict, expire_le, maintenant):
 
 # ─── Bilan ───────────────────────────────────────────────────────────────────
 
-def bilan(maintenant=None):
+# ─── 4. Cles API ─────────────────────────────────────────────────────────────
+
+def mesurer_cles():
+    """([(bot, nom, motif)] des cles mortes, [(quoi, [bots])] des partages).
+
+    Toute la logique vit dans tools/sonde_cles_partagees.py : on la rejoue, on ne la
+    recopie pas. Chargee par son chemin : le meme code marche lance en script (tache
+    planifiee) ou importe (tests), et un module neuf repart d'un _COMPTES_TWITCH vide.
+    """
+    spec = importlib.util.spec_from_file_location(
+        "sonde_cles_partagees", RACINE / "tools" / "sonde_cles_partagees.py")
+    cles = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cles)
+    par_cle, _ = cles.empreintes_par_cle()
+    morts = cles.vitalite(afficher=False)
+    return morts, cles.cles_partagees(par_cle) + cles.comptes_twitch_partages(cles._COMPTES_TWITCH)
+
+
+def problemes_cles(precedent, maintenant, mesurer=None):
+    """(date de la mesure, problemes) : partage et vitalite des cles, au plus une fois par jour.
+
+    Entre deux mesures, les problemes de cles du bilan precedent sont reportes tels quels :
+    sinon ils disparaitraient du bandeau une heure apres, et re-sonneraient le lendemain.
+    """
+    precedent = precedent or {}
+    reportes = [p for p in precedent.get("problemes") or [] if str(p.get("cle", "")).startswith("cles:")]
+    try:
+        derniere = datetime.fromisoformat(precedent.get("cles_verifiees_le") or "")
+    except (TypeError, ValueError):
+        derniere = None
+    if derniere and maintenant - derniere < CLES_INTERVALLE:
+        return precedent["cles_verifiees_le"], reportes
+    try:
+        morts, partages = (mesurer or mesurer_cles)()
+    except Exception:
+        # La mesure a plante : on garde l'ancien verdict, elle sera retentee dans une heure.
+        return precedent.get("cles_verifiees_le"), reportes
+    problemes = [{"cle": f"cles:partage:{quoi}",
+                  "message": f"{quoi} commun a {' et '.join(bots)} : regle « une cle par bot » violee"}
+                 for quoi, bots in partages]
+    problemes += [{"cle": f"cles:morte:{bot}:{nom}",
+                   "message": f"{bot} : {nom} refusee par le fournisseur ({motif})"}
+                  for bot, nom, motif in morts]
+    return maintenant.isoformat(timespec="seconds"), problemes
+
+
+def bilan(maintenant=None, precedent=None, verifier_cles=False):
     maintenant = maintenant or datetime.now(timezone.utc)
     problemes = []
     services = services_attendus()
@@ -234,7 +287,11 @@ def bilan(maintenant=None):
     for bot, cmd, code in liens_configures():
         verdict, expire_le = interroger_invitation(code)
         problemes += problemes_lien(bot, cmd, code, verdict, expire_le, maintenant)
-    return {"verifie_le": maintenant.isoformat(timespec="seconds"), "docker": docker, "problemes": problemes}
+    b = {"verifie_le": maintenant.isoformat(timespec="seconds"), "docker": docker, "problemes": problemes}
+    if verifier_cles:
+        b["cles_verifiees_le"], pb_cles = problemes_cles(precedent, maintenant)
+        problemes += pb_cles
+    return b
 
 
 def nouveaux(precedent, actuel):
@@ -294,7 +351,7 @@ def main():
     args = ap.parse_args()
 
     precedent = lire_bilan_precedent()
-    b = bilan()
+    b = bilan(precedent=precedent, verifier_cles=True)
     ecrire_bilan(b)
     if args.notifier:
         notifier(nouveaux(precedent, b))

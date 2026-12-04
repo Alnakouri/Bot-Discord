@@ -193,3 +193,73 @@ def test_la_sonde_n_importe_que_la_bibliotheque_standard():
     modules = {a.name.split(".")[0] for n in ast.walk(arbre) if isinstance(n, ast.Import) for a in n.names}
     modules |= {n.module.split(".")[0] for n in ast.walk(arbre) if isinstance(n, ast.ImportFrom) and n.module}
     assert modules <= set(sys.stdlib_module_names), modules - set(sys.stdlib_module_names)
+
+
+def test_la_sonde_des_cles_qu_elle_charge_n_importe_que_la_bibliotheque_standard():
+    # Chargee chaque jour par mesurer_cles. Seul son niveau module compte : `cryptography`
+    # n'est importe que pour un .env chiffre, et son absence ne fait qu'ignorer ce bot.
+    import ast
+    arbre = ast.parse((RACINE / "tools" / "sonde_cles_partagees.py").read_text(encoding="utf-8"))
+    modules = {a.name.split(".")[0] for n in arbre.body if isinstance(n, ast.Import) for a in n.names}
+    modules |= {n.module.split(".")[0] for n in arbre.body if isinstance(n, ast.ImportFrom) and n.module}
+    assert modules <= set(sys.stdlib_module_names), modules - set(sys.stdlib_module_names)
+
+
+# ─── Cles API (une fois par jour) ────────────────────────────────────────────
+
+def _mesure(morts=(), partages=()):
+    appels = []
+
+    def mesurer():
+        appels.append(1)
+        return list(morts), list(partages)
+    return mesurer, appels
+
+
+def test_une_cle_morte_et_une_cle_partagee_sont_des_problemes():
+    mesurer, _ = _mesure(morts=[("SugarBot", "GROQ_API_KEY", "HTTP 401")],
+                         partages=[("GEMINI_KEY_1", ["JohnnyBot", "MalenaBot"])])
+    date, pb = sonde.problemes_cles(None, MAINTENANT, mesurer)
+    assert date == MAINTENANT.isoformat(timespec="seconds")
+    assert {p["cle"] for p in pb} == {"cles:morte:SugarBot:GROQ_API_KEY", "cles:partage:GEMINI_KEY_1"}
+
+
+def test_les_cles_ne_sont_mesurees_qu_une_fois_par_jour():
+    # ~25 appels fournisseurs : pas a chaque passage horaire. Entre deux mesures, le
+    # verdict precedent est reporte, sinon il quitterait le bandeau puis re-sonnerait.
+    mesurer, appels = _mesure()
+    ancien = {"cle": "cles:morte:SugarBot:GROQ_API_KEY", "message": "x"}
+    precedent = {"cles_verifiees_le": (MAINTENANT - timedelta(hours=23)).isoformat(),
+                 "problemes": [ancien, {"cle": "lien:johnny:discord", "message": "y"}]}
+    date, pb = sonde.problemes_cles(precedent, MAINTENANT, mesurer)
+    assert appels == [] and pb == [ancien] and date == precedent["cles_verifiees_le"]
+
+
+def test_apres_24_h_les_cles_sont_remesurees():
+    mesurer, appels = _mesure()
+    precedent = {"cles_verifiees_le": (MAINTENANT - timedelta(hours=25)).isoformat(),
+                 "problemes": [{"cle": "cles:morte:SugarBot:GROQ_API_KEY", "message": "x"}]}
+    date, pb = sonde.problemes_cles(precedent, MAINTENANT, mesurer)
+    assert appels == [1] and pb == [] and date == MAINTENANT.isoformat(timespec="seconds")
+
+
+def test_une_mesure_qui_plante_garde_l_ancien_verdict_et_sera_retentee():
+    def plante():
+        raise OSError("disque")
+    precedent = {"cles_verifiees_le": (MAINTENANT - timedelta(hours=30)).isoformat(),
+                 "problemes": [{"cle": "cles:partage:GROQ_API_KEY", "message": "x"}]}
+    date, pb = sonde.problemes_cles(precedent, MAINTENANT, plante)
+    assert date == precedent["cles_verifiees_le"] and [p["cle"] for p in pb] == ["cles:partage:GROQ_API_KEY"]
+
+
+def test_le_bilan_ne_mesure_les_cles_que_si_on_le_demande(monkeypatch):
+    # Les tests appellent bilan() : sans ce garde-fou, ils interrogeraient les vrais
+    # fournisseurs avec les vraies cles du poste.
+    mesurer, appels = _mesure(morts=[("Alfred", "DISCORD_TOKEN", "HTTP 401")])
+    monkeypatch.setattr(sonde, "mesurer_cles", mesurer)
+    monkeypatch.setattr(sonde, "services_attendus", lambda: None)
+    monkeypatch.setattr(sonde, "liens_configures", lambda: [])
+    assert sonde.bilan(MAINTENANT)["problemes"] == [] and appels == []
+    b = sonde.bilan(MAINTENANT, precedent=None, verifier_cles=True)
+    assert appels == [1] and [p["cle"] for p in b["problemes"]] == ["cles:morte:Alfred:DISCORD_TOKEN"]
+    assert b["cles_verifiees_le"] == MAINTENANT.isoformat(timespec="seconds")
