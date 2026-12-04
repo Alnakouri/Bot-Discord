@@ -60,7 +60,9 @@ python tools/sonde_cles_partagees.py --strict   # sortie 1 si une clé est parta
 
 La sonde n'affiche **jamais** une clé, seulement une empreinte SHA-256 tronquée. Elle
 n'est pas dans `pytest` à dessein : les clés ne sont pas dans le dépôt, la CI ne peut pas
-la jouer. **À lancer à la main après toute modification d'un `.env`.**
+la jouer. **À lancer à la main après toute modification d'un `.env`.** La sonde de santé
+horaire (`tools/sonde_sante.py`) la rejoue aussi une fois par jour : une clé partagée ou
+refusée par son fournisseur s'affiche dans le bandeau du dashboard.
 
 > Mesure du 2026-08-30 : `JohnnyBot` et `MalenaBot` tournaient sur la **même** clé
 > Gemini. La règle était écrite dans `docs/API_KEYS_SETUP.md` depuis toujours ; personne ne
