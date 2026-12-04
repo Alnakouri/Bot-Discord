@@ -1,7 +1,7 @@
 ---
 tags: [plan, antigravity]
 projet: bot_discord
-statut: ACTIF
+statut: EXÉCUTÉ
 cible: shared/twitch (filtre ToS de sortie + phrase de lien)
 date: 2026-12-04
 auteur_plan: Claude
@@ -11,6 +11,8 @@ tests_attendus: 1631 collectés (+19, tous dans tests/test_filtre_tos_vous_sujet
 source: live du 2026-12-03 — Sugar a posté « Cette conversation commence à devenir stérile. » sans qu'on lui parle
 ---
 # PLAN — SUITE 22 : le filtre ToS prenait un « vous » SUJET pour une menace, et l'annonce `!discord` perdait son lien
+
+> **EXÉCUTÉ le 2026-12-04 (`629548a`) — NE PAS RÉ-EXÉCUTER.** Restent le LOT 7 [Ahmed] et le LOT 8 [Claude].
 
 Rédaction : Claude, le **2026-12-04** (lendemain du live Red Dead Redemption II de ma_streameuse).
 Exécution : **Antigravity**, sauf les étapes marquées **[Claude]** ou **[Ahmed]**.
@@ -407,3 +409,9 @@ completed	failure	feat(twitch): l'adresse d'un lien !discord est relue a chaud d
 
 ### Écarts au plan
 - Aucun écart sur les fichiers modifiés ni sur les tests ciblés ou la CI. Seule la commande `python -m pytest --collect-only -q | Select-Object -Last 3` n'a pas affiché le total collecté à cause des warnings en fin de sortie.
+
+### Vérification [Claude], 2026-12-04
+- La commande du point 5.1 était fausse dans le plan (avec `addopts = "-q"`, `--collect-only -q` liste un total par fichier, sans ligne de total). Total avant mesuré par Claude sur `a7c6ac0` : **1612**.
+- `sanitize.py`, `dispatch.py` et le nouveau test, dans `629548a`, sont **identiques** à la version validée sur la copie jetable (seules les fins de ligne de la copie différaient).
+- Suite complète sur le dépôt après commit : **1631 passed, 46 subtests passed**, 0 échec. Les 6 phrases innocentes passent, les 12 menaces de la liste de contrôle de Claude restent filtrées.
+- CI : `629548a` et `0b84104` → `completed success`.
