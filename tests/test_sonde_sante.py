@@ -74,6 +74,24 @@ def test_docker_arrete_n_est_PAS_une_panne(monkeypatch):
     assert b["docker"] is False and b["problemes"] == []
 
 
+def test_docker_arrete_vu_par_la_VRAIE_ligne_de_commande(monkeypatch):
+    # Mesure du 2026-12-04, Docker arrete : `docker compose config` rend 0 (il ne lit que le
+    # fichier), `docker inspect` echoue -> les 8 conteneurs sortaient « n'existe pas ».
+    # On rejoue ici la CLI, pas services_attendus : le test d'au-dessus la remplace, il
+    # ne pouvait pas voir le defaut.
+    compose = json.dumps({"services": {"alfred": {"container_name": "bot-alfred"}}})
+
+    def cli(cmd, timeout=30):
+        if cmd[:3] == ["docker", "compose", "config"]:
+            return 0, compose
+        return 1, "failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine"
+
+    monkeypatch.setattr(sonde, "_lancer", cli)
+    monkeypatch.setattr(sonde, "liens_configures", lambda: [])
+    b = sonde.bilan(MAINTENANT)
+    assert b["docker"] is False and b["problemes"] == []
+
+
 # ─── Sauvegarde ──────────────────────────────────────────────────────────────
 
 def test_la_sauvegarde_arretee_depuis_le_22_11_est_vue():

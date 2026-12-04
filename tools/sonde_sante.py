@@ -85,6 +85,11 @@ def _date_docker(texte):
 
 def services_attendus():
     """{service: nom du conteneur} lus dans docker-compose.yml, ou None si Docker ne repond pas."""
+    # `docker compose config` ne fait que lire le fichier : il rend 0 Docker arrete. Sans ce
+    # test du moteur, chaque conteneur sortait « n'existe pas » (mesure du 2026-12-04).
+    code, _ = _lancer(["docker", "info", "--format", "{{.ServerVersion}}"])
+    if code != 0:
+        return None
     code, sortie = _lancer(["docker", "compose", "config", "--format", "json"])
     if code != 0:
         return None
