@@ -49,13 +49,13 @@ RECUL_MINUIT_S = 3600
 
 sys.path.insert(0, str(RACINE))
 try:
-    # Les vraies regles, pas une copie : l'empreinte de l'anti-redite et les phrases de
-    # repli du filtre ToS.
-    from shared.twitch.dispatch import _empreinte_phrase
+    # Les vraies regles, pas une copie : le debut de question de la reserve (SUITE 23) et
+    # les phrases de repli du filtre ToS.
+    from shared.twitch.dispatch import _ouverture_question
     from shared.twitch.sanitize import FALLBACK_RESPONSES
     PHRASES_DE_REPLI = {p for liste in FALLBACK_RESPONSES.values() for p in liste}
 except Exception:   # shared/ absent ou dependance manquante : redites et replis non comptes
-    _empreinte_phrase = None
+    _ouverture_question = None
     PHRASES_DE_REPLI = set()
 
 _RE_LIGNE = re.compile(r"^(\d{2}):(\d{2}):(\d{2}) \| (\w+)\s*\| (.*)$")
@@ -140,12 +140,17 @@ def evenements(bot, jour, dossier=LOGS):
 
 
 def redites(phrases):
-    """[[(t, phrase), ...]] : la meme question posee plusieurs fois (empreinte de l'anti-redite)."""
-    if _empreinte_phrase is None:
+    """[[(t, phrase), ...]] : des questions au meme DEBUT dans la journee.
+
+    La regle de la reserve (`_ouverture_question`, 3 mots), pas l'empreinte exacte : le
+    15/12, la v1 ecrivait « aucune redite » alors que le chat avait lu trois fois
+    « Combien d'heures… ».
+    """
+    if _ouverture_question is None:
         return None
     groupes = defaultdict(list)
     for t, phrase in phrases:
-        groupes[_empreinte_phrase(phrase)].append((t, phrase))
+        groupes[_ouverture_question(phrase)].append((t, phrase))
     return [g for g in groupes.values() if len(g) > 1]
 
 
@@ -157,6 +162,8 @@ def bilan_du_bot(evts):
         if categorie is None:
             continue
         compte[categorie] += 1
+        if categorie == "phrase_ecrite" and "(tirée de la réserve)" in message:
+            compte["phrase_reserve"] += 1
         if categorie == "phrase_ecrite":
             phrases.append((t, message.split(" écrite par le bot : ", 1)[1]))
             derniere_phrase = t
@@ -208,7 +215,8 @@ def rapport(jour, dossier=LOGS):
             lignes.append(
                 f"  Twitch : {c['recu']} recus, {c['envoye'] + c['tos_remplace']} envoyes, "
                 f"{c['annonce_auto']} annonces auto dont {len(b['replis'])} au gabarit fixe, "
-                f"{c['phrase_ecrite']} phrases de lien ecrites, {c['phrase_rejetee']} rejets de phrase")
+                f"{c['phrase_ecrite']} phrases de lien ecrites (dont {c['phrase_reserve']} tirees de la reserve), "
+                f"{c['phrase_rejetee']} rejets de phrase")
         if b["replis"]:
             lignes.append("  Gabarit fixe a : " + ", ".join(_h(t) for t in b["replis"]))
         if b["redites"] is None:

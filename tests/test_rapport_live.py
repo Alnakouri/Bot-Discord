@@ -152,7 +152,7 @@ _SOURCES = {
                                   "Doublon NON envoyé", "] Envoyé sur #"],
     "shared/twitch/connection.py": ["] Twitch signale sur #"],
     "shared/twitch/dispatch.py": ["] Phrase de lien !", " écrite par le bot : ", "] Annonce auto !",
-                                  "📥 [TWITCH_CHAT:"],
+                                  "📥 [TWITCH_CHAT:", "(tirée de la réserve)"],
     "shared/twitch_announcer.py": ["] Annonce de live envoyée"],
 }
 
@@ -164,4 +164,18 @@ def test_les_mots_que_le_rapport_cherche_existent_dans_les_journaux_du_code():
 
 
 def test_le_rapport_lit_les_vraies_regles_de_shared():
-    assert rl._empreinte_phrase is not None and REPLI in rl.PHRASES_DE_REPLI
+    from shared.twitch.dispatch import _ouverture_question
+    assert rl._ouverture_question is _ouverture_question and REPLI in rl.PHRASES_DE_REPLI
+
+
+def test_trois_questions_au_meme_debut_sont_une_redite(tmp_path):
+    # Live du 15/12 : trois empreintes differentes, la v1 ecrivait « aucune redite ».
+    _journal(tmp_path, "sugar", "2026-12-03", [
+        "19:49:49 | INFO    | ✨ [TWITCH_CHAT:sugar] Phrase de lien !discord (jeu : X) (type : chiffre) écrite par le bot : Combien d'heures ce jeu vous a-t-il volées ? On attend vos comptes sur Discord.",
+        "21:02:11 | INFO    | ✨ [TWITCH_CHAT:sugar] Phrase de lien !discord (jeu : X) (type : chiffre) écrite par le bot : Combien d'heures avez-vous perdues dans ce jeu ? Venez nous raconter tout ça.",
+        "21:33:36 | INFO    | ✨ [TWITCH_CHAT:sugar] Phrase de lien !discord (jeu : X) (tirée de la réserve) écrite par le bot : Quel hors-la-loi de ce jeu vous a attendris ? Venez en parler.",
+        "21:48:59 | INFO    | ✨ [TWITCH_CHAT:sugar] Phrase de lien !discord (jeu : X) (type : chiffre) écrite par le bot : Combien d'heures ce jeu vous a-t-il volées avant que vous ne lâchiez la manette ? Venez.",
+    ])
+    b = rl.bilan_du_bot(rl.evenements("sugar", JOUR, tmp_path))
+    assert [[rl._h(t) for t, _ in g] for g in b["redites"]] == [["19:49:49", "21:02:11", "21:48:59"]]
+    assert b["compte"]["phrase_reserve"] == 1

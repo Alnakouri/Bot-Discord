@@ -125,6 +125,9 @@ class TwitchChatBot(
     ):
         self.bot_id = bot_id
         self.logger = logger
+        # SUITE 23 : la reserve des phrases de lien survit aux redemarrages
+        # (shared/twitch/reserve_lien.py). Un fichier par bot, ecrit par ce seul bot.
+        self.chemin_reserve_lien = os.path.join(DATA_DIR, f"twitch_phrases_lien_{bot_id}.json")
         self.username = username
         self.channels = channels
         self.client_id = client_id

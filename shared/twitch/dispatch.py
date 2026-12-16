@@ -343,6 +343,20 @@ def _empreinte_phrase(phrase: str) -> str:
     return "".join(c for c in phrase.casefold() if c.isalnum())
 
 
+# ⚠️ SUITE 23 (2026-12-16) : ce que le chat retient d'une question, c'est son DEBUT. Live
+# du 15/12 : « Combien d'heures ce jeu vous a-t-il volees ? », « Combien d'heures avez-vous
+# perdues dans les grands espaces de ce jeu ? », « Combien d'heures ce jeu vous a-t-il
+# volees avant que vous ne lachiez la manette ? » — trois empreintes, une seule question
+# pour qui lit. Trois mots : avec quatre, la deuxieme passait.
+MOTS_OUVERTURE = 3
+
+
+def _ouverture_question(phrase: str) -> str:
+    """Les MOTS_OUVERTURE premiers mots de la question (de la phrase, si elle n'en pose pas)."""
+    question, sep, _ = phrase.partition("?")
+    return " ".join(re.findall(r"\w+", (question if sep else phrase).casefold())[:MOTS_OUVERTURE])
+
+
 def _borner(phrase: str, maxi: int) -> str:
     """Borne la phrase SANS couper un mot en deux.
 
@@ -1163,6 +1177,8 @@ class DispatchMixin:
                 f"🎮 [TWITCH_CHAT:{self.bot_id}] « {jeu} » : aucune fiche, invitation sans le jeu"
             )
             jeu = None
+        reserve = self._reserve_de_lien()
+        cle_reserve = f"{cmd}|{jeu or ''}"
 
         system_prompt = self.personality_prompt
         if self.system_prompt_provider:
@@ -1342,11 +1358,20 @@ class DispatchMixin:
         # flash-lite le soir meme. On s'arrete la : quelqu'un attend devant son chat, et
         # trois appels feraient du gabarit fixe le choix le plus RAPIDE, ce qui serait
         # absurde.
-        texte = None
+        # ⚠️ LA RESERVE (SUITE 23, cf. reserve_lien.py). Une phrase du jour qui n'est pas
+        # NEUVE — rejetee, deja envoyee un autre soir, ou d'un debut deja lu pendant ce live —
+        # cede la place a la phrase de la reserve lue il y a le plus longtemps. L'essai 2 ne
+        # sert plus que si la reserve n'a rien : il refaisait une phrase deja dite 42 fois sur
+        # 67. Reserve vide (nouveau jeu, tests, sonde) = exactement le comportement d'avant.
+        def encore_valide(p):
+            return self._phrase_de_reserve_valide(p, jeu, fiche, empreintes)
+
+        texte = phrase = tiree = None
         for essai in (1, 2):
             texte = await self._ecrire_phrase_de_lien(instruction, system_prompt, cmd)
             if texte is None:
-                return None          # panne franche : le gabarit fixe, tout de suite
+                phrase = None
+                break                # panne franche : la reserve, sinon le gabarit fixe
             phrase = _nettoyer_phrase_de_lien(texte, self.bot_id)
             if phrase and _affirme_une_epoque(phrase, jeu, fiche):
                 phrase = None
@@ -1358,24 +1383,59 @@ class DispatchMixin:
                     f"essai {essai}/2 : « {phrase[:90]} »"
                 )
                 phrase = None
-            if phrase:
+            if (phrase and not reserve.connue(cle_reserve, phrase, _empreinte_phrase)
+                    and _ouverture_question(phrase)
+                    not in reserve.debuts_du_live(cle_reserve, _ouverture_question, maintenant)):
+                break                # neuve : le meilleur cas
+            tiree = reserve.tirer(cle_reserve, _ouverture_question, maintenant, encore_valide)
+            if tiree:
                 break
+            if phrase:
+                break                # rien de mieux en reserve : la phrase du jour, comme avant
             self.logger.info(
                 f"🔁 [TWITCH_CHAT:{self.bot_id}] Phrase de lien !{cmd} rejetee par les "
                 f"filets (essai {essai}/2) : « {' '.join(str(texte).split())[:90]} »"
             )
         else:
             return None
+        if texte is None and not tiree:
+            tiree = reserve.tirer(cle_reserve, _ouverture_question, maintenant, encore_valide)
+            if not tiree:
+                return None          # panne franche et reserve a sec : le gabarit fixe
+        if tiree:
+            phrase = tiree
 
         empreintes.append(_empreinte_phrase(phrase))
+        reserve.noter(cle_reserve, phrase, maintenant)
         cache[cle_cache] = (maintenant, phrase)
         self.logger.info(
             f"✨ [TWITCH_CHAT:{self.bot_id}] Phrase de lien !{cmd}"
             + (f" (jeu : {jeu})" if jeu else "")
-            + (f" (type : {cle_type})" if cle_type else "")
+            + (" (tirée de la réserve)" if tiree else (f" (type : {cle_type})" if cle_type else ""))
             + f" écrite par le bot : {phrase}"
         )
         return f"{phrase} {url}"
+
+    def _reserve_de_lien(self):
+        """La reserve du bot (reserve_lien.py). Persistee si le bot en a un chemin : seul le
+        vrai TwitchChat en pose un, les faux bots des tests et la sonde restent en memoire."""
+        reserve = getattr(self, "_reserve_lien", None)
+        if reserve is None:
+            from shared.twitch.reserve_lien import ReserveDeLien
+            reserve = self._reserve_lien = ReserveDeLien(
+                getattr(self, "chemin_reserve_lien", None), self.logger)
+        return reserve
+
+    def _phrase_de_reserve_valide(self, phrase, jeu, fiche, empreintes):
+        """Une phrase de la reserve repasse les filets ACTUELS, et en sort INCHANGEE.
+
+        Les filets evoluent : mesure du 16/12, 1 phrase sur 53 de Sugar gardait un « » »
+        qu'un nettoyeur plus recent enleve. Elle n'est pas reparee, elle est laissee.
+        """
+        return (_nettoyer_phrase_de_lien(phrase, self.bot_id) == phrase
+                and not _affirme_une_epoque(phrase, jeu, fiche)
+                and sanitize_twitch_output(phrase, bot_id=self.bot_id) == phrase
+                and _empreinte_phrase(phrase) not in empreintes)
 
     async def _ecrire_phrase_de_lien(self, instruction, system_prompt, cmd):
         """Un appel au modele. Rend le texte brut, ou None si l'appel a echoue."""
