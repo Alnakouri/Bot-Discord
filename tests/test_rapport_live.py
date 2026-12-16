@@ -92,6 +92,52 @@ def test_la_journee_par_defaut_est_la_derniere_ou_un_bot_a_parle(tmp_path):
     assert rl.journee_par_defaut(tmp_path, datetime(2026, 12, 4, 3, tzinfo=timezone.utc)) == JOUR
 
 
+# ─── Le nom d'un journal est le jour de DEMARRAGE du processus ───────────────
+# Pas le jour de ses lignes (shared/bot_logger.py). La v1 lisait « fichier J = jour J » :
+# la fin d'un live passe minuit etait perdue, et rangee dans la journee d'avant.
+
+def _envoi(heure, texte):
+    return f"{heure} | INFO    | 📤 [TWITCH_CHAT:sugar] Envoyé sur #ma_streameuse : {texte}"
+
+
+def test_la_fin_d_un_live_passe_minuit_reste_dans_sa_journee(tmp_path):
+    # Live du 02/11 : le bot demarre a 19:37 et ecrit jusqu'a 00:38 dans sugar_2026-11-02.log.
+    _journal(tmp_path, "sugar", "2026-12-03", [
+        _envoi("21:00:00", "avant minuit"),
+        _envoi("23:59:59", "juste avant"),
+        _envoi("00:20:00", "apres minuit"),
+    ])
+    t = {m.rsplit(": ", 1)[1]: t for t, _, m in rl.evenements("sugar", JOUR, tmp_path)}
+    assert t == {"avant minuit": 21 * 3600, "juste avant": 86399, "apres minuit": 86400 + 20 * 60}
+    assert rl.evenements("sugar", date(2026, 12, 2), tmp_path) == []
+
+
+def test_un_processus_qui_n_a_pas_redemarre_ecrit_le_live_suivant_dans_le_meme_fichier(tmp_path):
+    from datetime import datetime, timezone
+    _journal(tmp_path, "sugar", "2026-12-03", [
+        _envoi("21:00:00", "premier live"),
+        "00:00:42 | INFO    | 🕛 [TWITCH_CHAT:sugar] Passage à un nouveau jour (2026-12-04).",
+        _envoi("20:30:00", "second live"),
+    ])
+    assert [m.rsplit(": ", 1)[1] for _, _, m in rl.evenements("sugar", date(2026, 12, 4), tmp_path)
+            if "Envoyé" in m] == ["second live"]
+    assert not any("second live" in m for _, _, m in rl.evenements("sugar", JOUR, tmp_path))
+    assert rl.journee_par_defaut(tmp_path, datetime(2026, 12, 5, 12, tzinfo=timezone.utc)) == date(2026, 12, 4)
+
+
+def test_une_heure_qui_recule_d_une_seconde_n_est_pas_minuit(tmp_path):
+    # Deux fils qui journalisent dans la meme seconde peuvent se croiser a l'ecriture.
+    _journal(tmp_path, "sugar", "2026-12-03", [_envoi("21:33:36", "un"), _envoi("21:33:35", "deux")])
+    assert sorted(t for t, _, _ in rl.evenements("sugar", JOUR, tmp_path)) == [77615, 77616]
+
+
+def test_le_journal_porte_toujours_le_jour_de_demarrage_du_processus():
+    # Toute la reconstruction des dates repose sur ce nom : s'il change, le rapport
+    # dirait « Rien a relire » pour chaque live, sans erreur.
+    code = (RACINE / "shared/bot_logger.py").read_text(encoding="utf-8")
+    assert "f\"{bot_name}_{datetime.now().strftime('%Y-%m-%d')}.log\"" in code
+
+
 def test_un_message_ordinaire_n_est_pas_classe():
     assert rl.classer("INFO", "🔄 [TWITCH_CHAT:sugar] Token rafraîchi avec succès.") is None
     assert rl.classer("ERROR", "n'importe quoi") == "erreur"

@@ -16,10 +16,20 @@ de Paris. Une « journee de live » va de 06:00 a 06:00 UTC : un live du soir qu
 minuit reste d'un seul tenant. Les messages des viewers ne sont jamais recopies, seulement
 comptes.
 
+⚠️ Le nom d'un journal est le jour ou le PROCESSUS a demarre (`shared/bot_logger.py`,
+`datetime.now()` a l'installation du logger), pas le jour de ses lignes : apres minuit, un
+bot ecrit encore dans le fichier de la veille, et dans le meme fichier le lendemain soir
+s'il n'a pas redemarre. La v1 de ce script lisait « fichier du jour J = lignes du jour J » :
+elle perdait la fin de chaque live passe minuit UTC et la rangeait dans la journee
+d'AVANT (mesure du 16/12 : 21 envois de Sugar dans 11 journaux). Les lignes ne portant que l'heure, la date
+est reconstruite : le jour du fichier, +1 chaque fois que l'heure recule de plus d'une
+heure. Limite connue : un processus muet 23 h d'affilee ou plus perd le compte d'un jour.
+
 Ce que le rapport ne peut PAS dire : le texte des annonces de live (Discord) n'est pas
 journalise. Le ton d'Alfred se relit dans le salon.
 """
 import argparse
+import functools
 import re
 import sys
 from collections import Counter, defaultdict
@@ -32,6 +42,10 @@ BOTS = ["alfred", "johnny", "maiq", "malena", "sheogorath", "sugar"]
 DEBUT_JOURNEE_S = 6 * 3600     # 06:00 UTC
 FENETRE_PHRASE_S = 10          # la phrase est journalisee juste AVANT « Annonce auto »
 JOURS_CHERCHES = 15
+# L'heure qui recule de PLUS que ce seuil, c'est minuit franchi. En dessous, ce sont deux
+# fils qui ont journalise dans la meme seconde et se sont croises a l'ecriture : compter un
+# jour pour 1 s de recul decalerait toute la suite du fichier de 24 h.
+RECUL_MINUIT_S = 3600
 
 sys.path.insert(0, str(RACINE))
 try:
@@ -77,21 +91,51 @@ def classer(niveau, message):
     return "erreur" if niveau in ("ERROR", "CRITICAL") else None
 
 
+@functools.lru_cache(maxsize=None)
+def _lignes_datees(chemin, jour_du_fichier, _taille, _mtime_ns):
+    """((datetime, niveau, message), ...) d'un journal, la date reconstruite (cf. en-tete).
+
+    `_taille` et `_mtime_ns` ne servent qu'a la cle du cache : un journal qui grossit est
+    relu. Sans ce cache, `journee_par_defaut` relirait chaque fichier jusqu'a 17 fois.
+    """
+    try:
+        texte = chemin.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ()
+    jour, precedente, sortie = jour_du_fichier, None, []
+    for ligne in texte.splitlines():
+        m = _RE_LIGNE.match(ligne)
+        if not m:
+            continue   # suite d'une trace : la ligne ERROR qui la precede est deja comptee
+        s = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+        if precedente is not None and s < precedente - RECUL_MINUIT_S:
+            jour += timedelta(days=1)
+        precedente = s
+        sortie.append((datetime.combine(jour, datetime.min.time()) + timedelta(seconds=s),
+                       m.group(4), m.group(5)))
+    return tuple(sortie)
+
+
 def evenements(bot, jour, dossier=LOGS):
-    """[(secondes depuis jour 00:00, niveau, message)] de jour 06:00 a lendemain 06:00 (UTC)."""
+    """[(secondes depuis jour 00:00, niveau, message)] de jour 06:00 a lendemain 06:00 (UTC).
+
+    Lit tous les journaux demarres de jour-JOURS_CHERCHES a jour+1 : un processus lance
+    plus tot peut encore ecrire la journee demandee dans le fichier de son demarrage.
+    """
+    minuit = datetime.combine(jour, datetime.min.time())
     sortie = []
-    for j, decalage in ((jour, 0), (jour + timedelta(days=1), 86400)):
+    for k in range(-JOURS_CHERCHES, 2):
+        j = jour + timedelta(days=k)
+        chemin = dossier / f"{bot}_{j.isoformat()}.log"
         try:
-            texte = (dossier / f"{bot}_{j.isoformat()}.log").read_text(encoding="utf-8", errors="replace")
+            st = chemin.stat()
         except OSError:
             continue
-        for ligne in texte.splitlines():
-            m = _RE_LIGNE.match(ligne)
-            if not m:
-                continue   # suite d'une trace : la ligne ERROR qui la precede est deja comptee
-            t = decalage + int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+        for quand, niveau, message in _lignes_datees(chemin, j, st.st_size, st.st_mtime_ns):
+            t = int((quand - minuit).total_seconds())
             if DEBUT_JOURNEE_S <= t < 86400 + DEBUT_JOURNEE_S:
-                sortie.append((t, m.group(4), m.group(5)))
+                sortie.append((t, niveau, message))
+    sortie.sort(key=lambda e: e[0])   # stable : a la meme seconde, l'ordre du journal
     return sortie
 
 
