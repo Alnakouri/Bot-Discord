@@ -12,7 +12,7 @@ source: relecture du live du 2026-12-15 — le rapport rangeait la fin des lives
 ---
 # PLAN — SUITE 23 : le rapport date ses lignes, et Sugar ne repose plus ses questions (réserve de phrases)
 
-> **EXÉCUTÉ le 2026-12-16 (`bdea77b`, `b748609`) — NE PAS RÉ-EXÉCUTER.** Restent le LOT 12 [Ahmed] et la fin du LOT 13 [Claude] (rapport du prochain live).
+> **EXÉCUTÉ le 2026-12-16 (`bdea77b`, `b748609`) — NE PAS RÉ-EXÉCUTER.** LOT 12 fait le 17/12. LOT 13 validé le 19/12 sur un live Red Dead Redemption II (voir la fin du plan). **SUITE 23 close.**
 
 Rédaction : Claude, le **2026-12-16** (lendemain du live Red Dead Redemption II de ma_streameuse).
 Exécution : **Antigravity**, LOTS 1 à 11. Les LOTS 12 **[Ahmed]** et 13 **[Claude]** ne sont pas pour toi.
@@ -1262,3 +1262,16 @@ completed	success	Graph Update: pip in /Sheogorath #1756105802	Dependency Graph	
 - CI : `bdea77b` et `b748609` → `completed success`.
 - Aperçu de l'amorçage (lecture seule, rien d'écrit) : `sugar : 78 phrases (discord|Red Dead Redemption II : 78)`, comme attendu. `data/twitch_phrases_lien_sugar.json` n'existe pas encore : **LOT 12 pas fait**, Docker éteint.
 - Reste : au prochain live, `python tools/rapport_live.py` → `0 au gabarit fixe`, `dont N tirees de la reserve` > 0, pas de `REDITE`, et relire 5 phrases tirées de la réserve.
+
+### Vérification [Claude], 2026-12-18 (LOT 13, live du 17/12) — PAS CONCLUANTE, à rejouer
+- LOT 12 fait le 17/12 (~16h15 UTC) : 78 phrases écrites, `docker compose up -d --build`, 8 conteneurs.
+- `rapport_live.py` (journée du 17/12) : Sugar **8 annonces auto, 0 au gabarit fixe**, **0 tirée de la réserve**, `REDITE x2` (20:33:30 et 21:20:48, même début « combien de fois ce jeu »).
+- Cause : le live était sur **un jeu jamais diffusé** (Don't Starve Together). Sa clé `discord|Don't Starve Together` était vide ; elle ne contenait que les phrases du soir même, toutes à un début déjà lu → `tirer()` rend `None` → la phrase du jour passe, comme avant SUITE 23. C'est le cas « réserve vide (nouveau jeu) » prévu par le code : **pas un défaut**. La réserve a bien noté les 8 phrases (fichier écrit à 23:22) ; RDR2 garde ses 78.
+- `Erreur boucle de vie` ×4 à 19:07 : DNS injoignable dans le conteneur, reconnecté seul à 19:08:21. Rien à faire.
+- Reste : rejouer ce LOT au prochain live sur un jeu **déjà en réserve** (RDR2, ou DST de nouveau).
+
+### Vérification [Claude], 2026-12-19 (LOT 13, live Red Dead Redemption II) — VALIDÉE
+- Relevé après la fin du live, à 23:15 UTC (Sugar démarré à 19:36 UTC, dernière annonce à 23:13 ; les cinq autres bots arrêtés depuis le 17/12).
+- `rapport_live.py 2026-12-19` : Sugar **7 annonces auto, 0 au gabarit fixe, 7 tirées de la réserve**, **aucune redite** sur 7 phrases, 2 rejets (22:21 et 23:13 : le modèle réécrit une phrase déjà envoyée ce soir, la réserve en donne une autre). Aucun repli du filtre ToS : la phrase « Combien de chevaux avez-vous vraiment abattus… », remplacée par le filtre le 03/12, part avec son lien (SUITE 22 confirmée en live).
+- Les 7 phrases viennent de la réserve parce que le modèle n'a écrit que des phrases déjà envoyées à un live passé, ou à un début déjà lu ce soir : c'est le cas que SUITE 23 traite. La clé RDR2 reste à 78 phrases (une phrase tirée est seulement rafraîchie).
+- Relecture des 7 phrases : toutes parlent du jeu, finissent par l'invitation Discord, et ont sept débuts différents. Trois petites fautes du modèle, gardées dans la réserve : « d'hors-la-loi » (h aspiré), « a t-il » sans trait d'union, « vous… Viens » (vouvoiement puis tutoiement) dans deux phrases. Ça ne bloque rien.
