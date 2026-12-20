@@ -60,7 +60,10 @@ tourne sans boucler, que la dernière sauvegarde a moins de 26 h, et que chaque 
 `!discord` du dashboard est vivant (et n'expire pas dans les 7 jours). Le bilan va dans
 `data/sante.json`, affiché par le bandeau d'alerte de l'accueil du dashboard ; un problème
 NOUVEAU déclenche une notification Windows. Docker arrêté n'est pas signalé (AutoStart
-coupé exprès).
+coupé exprès), ni un bot arrêté à la main (bouton Stop de Docker Desktop) : il est seulement
+cité à part, « Arretes a la main (pas une panne) ». Pour le reconnaître, la sonde regarde
+s'il est « exited » sans erreur de démarrage alors que Docker l'aurait relancé tout seul
+(`restart: unless-stopped`).
 ```bash
 python tools/sonde_sante.py --strict                       # à la main
 powershell -File tools\installer_sonde_sante.ps1           # tâche planifiée \BotDiscord\Sonde sante

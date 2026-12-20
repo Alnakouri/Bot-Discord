@@ -25,6 +25,16 @@ proprietaire : le PC demarre plus vite). Crier toutes les heures parce que Docke
 c'est une alerte qui crie pour du nominal — elle finit ignoree, et la vraie avec. Docker
 arrete : seuls les liens sont verifies.
 
+⚠️ UN BOT ARRETE A LA MAIN N'EST PAS UNE PANNE NON PLUS (2026-12-20). Le proprietaire arrete
+des bots expres (bouton Stop de Docker Desktop) : cinq sur six l'etaient depuis le 17/12, et
+le bandeau affichait cinq « est arrete » sur six problemes — le jour ou un bot plantera
+vraiment, il se noiera dans la liste. Docker sait faire la difference : nos services ont
+`restart: unless-stopped`, donc un conteneur qui s'arrete TOUT SEUL est relance (il est vu
+« redemarre en boucle » s'il replante). S'il reste « exited » sans erreur de demarrage,
+c'est qu'un humain l'a arrete. Il est cite a part (`arretes_a_la_main`), jamais compte
+comme un probleme. Un demarrage rate (montage, image : `State.Error` rempli), un OOM ou un
+conteneur sans politique de relance restent des pannes.
+
 Le resultat est ecrit dans data/sante.json (un seul ecrivain : cette sonde), que le
 dashboard affiche dans son bandeau d'alerte. Avec --notifier, une notification Windows
 part pour chaque probleme NOUVEAU — un probleme deja signale ne re-sonne pas toutes les
@@ -118,6 +128,25 @@ def inspecter(conteneur):
         return None
 
 
+# Politiques ou Docker relance seul un conteneur qui s'arrete.
+_POLITIQUES_QUI_RELANCENT = {"always", "unless-stopped"}
+
+
+def arrete_a_la_main(etat):
+    """Vrai si le conteneur a ete arrete par un humain (bouton Stop, `docker stop`).
+
+    Avec une politique qui relance, Docker ne laisse un conteneur « exited » que si on l'a
+    arrete : un plantage le relance. Mesure du 2026-12-20 : `bot-alfred` arrete a la main
+    = exited, code 137, `Error` vide ; `bot-onizuka` qui ne demarre plus (montage refuse)
+    = exited, code 128, `Error` rempli — celui-la est une panne."""
+    if not etat:
+        return False
+    st = etat.get("State") or {}
+    politique = ((etat.get("HostConfig") or {}).get("RestartPolicy") or {}).get("Name")
+    return (st.get("Status") == "exited" and politique in _POLITIQUES_QUI_RELANCENT
+            and not st.get("Error") and not st.get("OOMKilled"))
+
+
 def problemes_conteneur(service, conteneur, etat, maintenant):
     """Les problemes d'UN conteneur, d'apres son `docker inspect` (None = absent)."""
     cle = f"conteneur:{service}"
@@ -130,6 +159,8 @@ def problemes_conteneur(service, conteneur, etat, maintenant):
     if st.get("Restarting") or statut == "restarting":
         return [{"cle": cle, "message": f"{conteneur} redemarre en boucle ({redemarrages} redemarrages) : voir docker logs {conteneur}"}]
     if statut != "running":
+        if arrete_a_la_main(etat):
+            return []
         return [{"cle": cle, "message": f"{conteneur} est arrete ({statut}, code {st.get('ExitCode')})"}]
     # Une boucle peut etre vue pendant les quelques secondes ou le conteneur « tourne »
     # entre deux plantages : beaucoup de redemarrages ET un demarrage tout recent.
@@ -275,10 +306,13 @@ def bilan(maintenant=None, precedent=None, verifier_cles=False):
     problemes = []
     services = services_attendus()
     docker = services is not None
+    arretes = []
     if docker:
         etats = {svc: inspecter(nom) for svc, nom in services.items()}
         for svc, nom in services.items():
             problemes += problemes_conteneur(svc, nom, etats[svc], maintenant)
+            if arrete_a_la_main(etats[svc]):
+                arretes.append(svc)
         etat_sauv = etats.get("sauvegarde")
         if etat_sauv and (etat_sauv.get("State") or {}).get("Status") == "running":
             problemes += problemes_sauvegarde(
@@ -288,6 +322,8 @@ def bilan(maintenant=None, precedent=None, verifier_cles=False):
         verdict, expire_le = interroger_invitation(code)
         problemes += problemes_lien(bot, cmd, code, verdict, expire_le, maintenant)
     b = {"verifie_le": maintenant.isoformat(timespec="seconds"), "docker": docker, "problemes": problemes}
+    if arretes:
+        b["arretes_a_la_main"] = sorted(arretes)
     if verifier_cles:
         b["cles_verifiees_le"], pb_cles = problemes_cles(precedent, maintenant)
         problemes += pb_cles
@@ -359,6 +395,8 @@ def main():
     if sys.stdout:   # pythonw n'a pas de console
         if not b["docker"]:
             print("Docker arrete : conteneurs et sauvegarde non verifies (AutoStart coupe expres).")
+        if b.get("arretes_a_la_main"):
+            print(f"Arretes a la main (pas une panne) : {', '.join(b['arretes_a_la_main'])}")
         if b["problemes"]:
             print(f"{len(b['problemes'])} probleme(s) :")
             for p in b["problemes"]:

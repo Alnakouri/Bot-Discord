@@ -21,12 +21,18 @@ import tools.sonde_sante as sonde
 MAINTENANT = datetime(2026, 11, 24, 22, 0, tzinfo=timezone.utc)
 
 
-def _etat(statut="running", demarre_il_y_a=timedelta(hours=2), redemarrages=0, sante=None):
-    st = {"Status": statut, "Restarting": statut == "restarting", "ExitCode": 1 if statut == "exited" else 0,
+def _etat(statut="running", demarre_il_y_a=timedelta(hours=2), redemarrages=0, sante=None,
+          politique=None, code=None, erreur="", oom=False):
+    st = {"Status": statut, "Restarting": statut == "restarting",
+          "ExitCode": code if code is not None else (1 if statut == "exited" else 0),
+          "Error": erreur, "OOMKilled": oom,
           "StartedAt": (MAINTENANT - demarre_il_y_a).strftime("%Y-%m-%dT%H:%M:%S.123456789Z")}
     if sante:
         st["Health"] = {"Status": sante}
-    return {"State": st, "RestartCount": redemarrages}
+    etat = {"State": st, "RestartCount": redemarrages}
+    if politique:
+        etat["HostConfig"] = {"RestartPolicy": {"Name": politique}}
+    return etat
 
 
 # ─── Conteneurs ──────────────────────────────────────────────────────────────
@@ -56,6 +62,48 @@ def test_un_conteneur_absent_ou_arrete_ou_malade_est_signale():
     assert sonde.problemes_conteneur("laya", "bots-laya", None, MAINTENANT)
     assert sonde.problemes_conteneur("sugar", "bot-sugar", _etat("exited"), MAINTENANT)
     assert sonde.problemes_conteneur("laya", "bots-laya", _etat(sante="unhealthy"), MAINTENANT)
+
+
+# Les deux etats du 2026-12-20, releves par `docker inspect` (services en unless-stopped).
+_MONTAGE_REFUSE = ("failed to create task for container: OCI runtime create failed: "
+                   "error mounting \"/run/desktop/mnt/host/i/IA/Bot Discord/logs\": read-only file system")
+
+
+def test_un_bot_arrete_a_la_main_n_est_PAS_une_panne():
+    # Cinq bots arretes expres le 17/12 (bouton Stop) : le bandeau affichait cinq
+    # « est arrete » sur six problemes. Docker relance seul un service unless-stopped qui
+    # plante ; s'il reste exited sans erreur, c'est un humain qui l'a arrete.
+    etat = _etat("exited", politique="unless-stopped", code=137)
+    assert sonde.arrete_a_la_main(etat)
+    assert sonde.problemes_conteneur("alfred", "bot-alfred", etat, MAINTENANT) == []
+
+
+def test_un_conteneur_qui_ne_demarre_plus_reste_une_panne():
+    # bot-onizuka : montage refuse, Docker abandonne (code 128, Error rempli).
+    etat = _etat("exited", politique="unless-stopped", code=128, erreur=_MONTAGE_REFUSE)
+    assert not sonde.arrete_a_la_main(etat)
+    assert sonde.problemes_conteneur("onizuka", "bot-onizuka", etat, MAINTENANT)
+
+
+def test_un_OOM_ou_un_service_sans_relance_reste_une_panne():
+    oom = _etat("exited", politique="unless-stopped", code=137, oom=True)
+    sans_relance = _etat("exited", politique="no", code=137)
+    for etat in (oom, sans_relance):
+        assert not sonde.arrete_a_la_main(etat)
+        assert sonde.problemes_conteneur("sugar", "bot-sugar", etat, MAINTENANT)
+
+
+def test_le_bilan_cite_les_bots_arretes_a_la_main_sans_les_compter(monkeypatch):
+    etats = {"bot-alfred": _etat("exited", politique="unless-stopped", code=137),
+             "bot-sugar": _etat(politique="unless-stopped"),
+             "bot-onizuka": _etat("exited", politique="unless-stopped", code=128, erreur=_MONTAGE_REFUSE)}
+    monkeypatch.setattr(sonde, "services_attendus",
+                        lambda: {"alfred": "bot-alfred", "sugar": "bot-sugar", "onizuka": "bot-onizuka"})
+    monkeypatch.setattr(sonde, "inspecter", lambda nom: etats[nom])
+    monkeypatch.setattr(sonde, "liens_configures", lambda: [])
+    b = sonde.bilan(MAINTENANT)
+    assert [p["cle"] for p in b["problemes"]] == ["conteneur:onizuka"]
+    assert b["arretes_a_la_main"] == ["alfred"]
 
 
 def test_la_cle_d_un_probleme_ne_depend_pas_du_message():
