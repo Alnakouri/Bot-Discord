@@ -117,7 +117,10 @@ def _password_ok(candidate: str) -> bool:
     """Comparaison à temps constant du mot de passe fourni."""
     if not DASHBOARD_PASSWORD:
         return False
-    return hmac.compare_digest(candidate, DASHBOARD_PASSWORD)
+    # En octets : compare_digest leve TypeError sur deux `str` non ASCII (un accent
+    # tape rendait une erreur 500, un mot de passe accentue interdisait la connexion).
+    return hmac.compare_digest(candidate.encode("utf-8", "surrogatepass"),
+                               DASHBOARD_PASSWORD.encode("utf-8", "surrogatepass"))
 
 
 def _session_valid(token: str | None) -> bool:

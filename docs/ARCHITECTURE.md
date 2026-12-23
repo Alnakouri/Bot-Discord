@@ -64,10 +64,6 @@ Bot Discord/
 │   ├── sheo_decrees.py      # Génération de décrets
 │   └── minigames.py         # Mini-jeux (fromage...)
 │
-│   ├── server.py            # API FastAPI pour TTS
-│   ├── Dockerfile           # Image GPU (CUDA)
-│   └── voices/              # Échantillons de voix (.wav)
-│
 ├── laya-server/             # 🧭 Laya — trieur « System One » CPU, PARTAGÉ, consultatif (borne 300 ms côté client)
 │
 ├── MaiqBot/                 # Bot M'aiq le Menteur (Khajiit sage)
@@ -223,4 +219,4 @@ Les requêtes sont classifiées puis routées pour optimiser les coûts :
 
 4. **Silence total entre bots** : chaque `on_message` commence par `if message.author.bot: return`. Les bots ne se répondent JAMAIS entre eux (l'ancien « duel tracker » inter-bots a été retiré).
 
-5. **Aucun bot ne parle en vocal** : la voix de Sheogorath (Piper / Chatterbox) a été retirée du code le 2026-09-28 (SUITE 17), comme `!parle` d'Alfred (SUITE 16). Seule la patrouille vocale d'Alfred (`!surveille`) écoute encore les salons vocaux. `chatterbox-server/` a été supprimé du dépôt le 2026-09-28 ; les enregistrements de référence sont archivés hors dépôt (`D:\Archives\BotDiscordoix-sheogorath`).
+5. **Aucun bot ne parle en vocal** : la voix de Sheogorath (Piper / Chatterbox) a été retirée du code le 2026-09-28 (SUITE 17), comme `!parle` d'Alfred (SUITE 16). Seule la patrouille vocale d'Alfred (`!surveille`) écoute encore les salons vocaux. `chatterbox-server/` a été supprimé du dépôt le 2026-09-28 ; les enregistrements de référence sont archivés hors dépôt (`D:\Archives\BotDiscord\voix-sheogorath`).

@@ -16,7 +16,7 @@
 |-----|-------------|-------------|
 | **Sheogorath** | Prince de la Folie (TES) | Chaos, punitions, décrets, Wabbajack, humeurs (manie / démence / félicité) |
 | **M'aiq** | Khajiit menteur (TES) | Énigmes, rumeurs, mensonges |
-| **Alfred** | Majordome de Batman | Vocal TTS (ElevenLabs), cynisme, service, modération |
+| **Alfred** | Majordome de Batman | Cynisme, service, modération |
 | **Johnny Silverbot** | Rockerboy (Cyberpunk 2077) | Anti-corpo, cynisme, provocation, duels |
 | **Sugar Bot** | Douce puis venimeuse | Compliments qui piquent, vannes qui fondent ; traite les malpolis de « péteur / péteuse » |
 | **Malena** | Gitana marseillaise | Tarot, prédictions, style gitane |
@@ -128,7 +128,7 @@ Là, c'est la **capacité** du modèle qui commande, pas le ton :
 > Aucune cascade n'en dépend, et un test l'interdit.
 
 > [!IMPORTANT]
-> Les fonctionnalités GPU locales (TTS voice-cloning Chatterbox pour Sheogorath et vision locale Moondream) sont actuellement **parquées** (désactivées par défaut pour compatibilité avec les architectures CPU-only). Les pipelines basculent automatiquement en mode dégradé sur le texte cloud ou les fallback Gemini. Voir [FEATURE_VOIX_VISION_GPU.md](docs/plans/FEATURE_VOIX_VISION_GPU.md).
+> La vision locale (Moondream, GPU) est actuellement **parquée** : les bots passent par la vision cloud de Gemini. La voix de synthèse, elle, a été **retirée** du projet le 2026-09-28. Voir [FEATURE_VOIX_VISION_GPU.md](docs/plans/FEATURE_VOIX_VISION_GPU.md).
 
 ---
 

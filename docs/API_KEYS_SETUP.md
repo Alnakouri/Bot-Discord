@@ -110,10 +110,6 @@ NVIDIA_API_KEY=nvapi-...
 ```env
 # Sécurité Discord
 DISCORD_TOKEN=...
-
-# Alfred uniquement
-ELEVENLABS_API_KEY=...
-ELEVENLABS_VOICE_ID=ErXwobaYiN019PkySvjV
 ```
 
 ## Chiffrement / Déchiffrement
