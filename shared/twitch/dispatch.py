@@ -786,6 +786,11 @@ class DispatchMixin:
     #              faute reviendrait a lui retirer sa voix
     #              ([[gotcha-un-defaut-peut-etre-une-fonctionnalite]]).
     CLAUSES_PAR_BOT = {
+        # ⚠️ Ses deux exemples sont au VOUS (2026-12-23). Au « tu », le modele les recopiait
+        # derriere une question au « vous » : « vous a-t-il volees ? Viens... ». Mesure RDR2
+        # + fiche, Gemini, 18 tirages : melange tu/vous 3/12 -> 0/17 phrases exploitables,
+        # gabarit fixe 6 -> 1, « mon serveur » 0 -> 0, Discord nomme partout. Mesurer AVEC
+        # `--fiche` : sans elle, la sonde sort l'invitation sans le jeu.
         "sugar": (
             "⚠️ Et tu n'offres RIEN de matériel : si ta phrase contient une chose qu'on "
             "pourrait tenir, boire ou déballer, c'est une invention, même modeste — "
@@ -796,7 +801,7 @@ class DispatchMixin:
             "⚠️ Ce serveur n'est pas le tien : il appartient à la communauté, et tu n'es "
             "qu'une de celles qui s'y trouvent. Tu ne dis jamais « mon serveur » ni « chez "
             "moi », et tu n'invites pas comme si tu en étais l'hôtesse. Parle au NOUS "
-            "quand tu parles de là-bas — « on t'attend », « viens nous voir » — et garde "
+            "quand tu parles de là-bas — « on vous attend », « venez nous voir » — et garde "
             "le « je » pour ce que toi seule y fais. "
         ),
         # ⚠️ Johnny promettait une tournee : sur 8 generations du texte commun, SIX

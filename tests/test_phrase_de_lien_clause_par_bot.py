@@ -227,3 +227,11 @@ def test_la_phrase_DECAPITEE_est_rejetee():
     # Une vraie didascalie suivie d'une vraie phrase reste traitee comme avant.
     assert nettoyer("*sourit* Venez donc nous voir, ce sera plus gai.", "alfred") == \
         "Venez donc nous voir, ce sera plus gai."
+
+
+def test_les_exemples_de_sugar_sont_au_vouvoiement():
+    """Ses questions sur le jeu sont au « vous » : un exemple au « tu » dans sa clause
+    ressort derriere (« vous a-t-il volees ? Viens... », 12 phrases de sa reserve le 20/12)."""
+    clause = DispatchMixin.CLAUSES_PAR_BOT["sugar"]
+    assert "on vous attend" in clause and "venez nous voir" in clause
+    assert "t'attend" not in clause and "viens nous" not in clause.lower()
