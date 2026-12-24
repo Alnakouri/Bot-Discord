@@ -19,6 +19,23 @@ from SugarBot.sugar_grudge import GrudgeBook, classify_tone, MAX_SCORE
 
 
 class TestClassifyTone(unittest.TestCase):
+    # 2026-12-23 : releve dans les vrais echanges Twitch, ou ces messages passaient pour neutres.
+    def test_attaques_courantes_du_chat(self):
+        for msg in ["t'es con", "t\u2019es nulle", "t'es b\u00eate", "t'es qu'un bot nul", "sale bot",
+                    "t'es un bot de merde", "@compte_bot peteuse", "tu me soules", "ta m\u00e8re le bot"]:
+            self.assertEqual(classify_tone(msg), "aggro", msg)
+
+    def test_gentillesses_courantes_du_chat(self):
+        for msg in ["c'est gentil", "tu es gentille", "salut \U0001F618", "bisous", "on t'adore",
+                    "tu me fais rire", "gros c\u00e2lin"]:
+            self.assertEqual(classify_tone(msg), "kind", msg)
+
+    def test_faux_amis(self):
+        for msg in ["merci pour rien", "non merci", "ce jeu est super nul", "c'est pas tr\u00e8s cool",
+                    "quel idiot ce boss", "tg le boss", "il est con ce cheval", "t'es contente ?",
+                    "t'es connect\u00e9e ?", "un petit peteur ?", "pourquoi tu dis p\u00e9teur aux gens ?"]:
+            self.assertEqual(classify_tone(msg), "neutral", msg)
+
     def test_insult(self):
         self.assertEqual(classify_tone("espèce de débile"), "aggro")
         self.assertEqual(classify_tone("ta gueule"), "aggro")
@@ -280,7 +297,7 @@ class TestSugarGrudgeLLM(unittest.IsolatedAsyncioTestCase):
         self.book.book["1"]["last_llm_ts"] = 0.0
         async def fake_llm_gentil(system_prompt, user_message):
             return "GENTIL"
-        await self.book.refine_async("1", "tu es gentille", fake_llm_gentil)
+        await self.book.refine_async("1", "tu es un amour", fake_llm_gentil)
         self.assertEqual(self.book.book["1"]["score"], 0)
         self.assertTrue(self.book.book["1"].get("pending_redemption"))
 
@@ -295,7 +312,7 @@ class TestSugarGrudgeLLM(unittest.IsolatedAsyncioTestCase):
         # Test: update() suivant agressif -> flag consommé silencieusement + score +2
         self.book.book["1"]["score"] = 1
         self.book.book["1"]["last_llm_ts"] = 0.0
-        await self.book.refine_async("1", "tu es gentille", fake_llm_gentil)
+        await self.book.refine_async("1", "tu es un amour", fake_llm_gentil)
         self.assertEqual(self.book.book["1"]["score"], 0)
         self.assertTrue(self.book.book["1"].get("pending_redemption"))
         # Current message is aggro
@@ -332,6 +349,22 @@ class TestSugarGrudgeLLM(unittest.IsolatedAsyncioTestCase):
 
 
 class TestToneDirective(unittest.TestCase):
+    def test_elle_dit_qu_elle_est_un_bot_quand_on_le_demande(self):
+        from SugarBot.sugar_grudge import tone_directive
+        for msg in ["dsl de demander mais c est qui sugarbot ?", "@compte_bot t'es un bot ?",
+                    "tu es humaine ?", "t\u2019es qui ?"]:
+            self.assertIn("le bot de cette cha\u00eene Twitch", tone_directive(msg), msg)
+        # Une attaque garde le mordant, et un bonjour ne recoit pas la consigne d'identite.
+        self.assertEqual(tone_directive("t'es qu'un bot nul"), "")
+        for msg in ["salut !", "t'es un vrai pote", "c'est qui le boss ?"]:
+            self.assertNotIn("le bot de", tone_directive(msg), msg)
+
+    def test_identite_sur_discord_ne_parle_pas_de_twitch(self):
+        with tempfile.TemporaryDirectory() as d:
+            consigne = GrudgeBook(os.path.join(d, "g.json")).update("1", "t'es un bot ?")
+        self.assertIn("le bot de ce serveur Discord", consigne)
+        self.assertNotIn("Twitch", consigne)
+
     def test_tone_directive(self):
         from SugarBot.sugar_grudge import tone_directive
         
@@ -341,7 +374,7 @@ class TestToneDirective(unittest.TestCase):
         
         # Test neutral text
         neutral_dir = tone_directive("quel temps fait-il ?")
-        self.assertTrue(neutral_dir.startswith("\n[TON] Message neutre"))
+        self.assertTrue(neutral_dir.startswith("\n[TON] Cette personne vient te parler"))
         
         # Test apology text
         self.assertTrue(tone_directive("dsl").startswith("\n[TON] Cette personne s'excuse"))

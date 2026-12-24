@@ -68,9 +68,33 @@ _RE_DISMISS = re.compile(
     r"va te faire (?:foutre|voir|mettre)|va (?:crever|mourir)|dtc)\b",
     re.IGNORECASE)
 _RE_DIRECTED = re.compile(
-    r"(t'es|t es|tu es|vous [êe]tes)\s+(vraiment\s+|trop\s+|juste\s+|qu'une?\s+)*"
-    r"(nul+e?s?|naze|pourrie?|moche|inutile|d[ée]bile|conne?|stupide|"
-    r"ridicule|minable|chiante?|relou|[àa] chier)",
+    r"\b(t'es|t es|tu es|vous [êe]tes)\s+(vraiment\s+|trop\s+|juste\s+|si\s+|qu'une?\s+|une?\s+)*"
+    r"(?:(?:bot|robot|ia)\s+)?(?:vraiment\s+|trop\s+)?"
+    r"(nul+e?s?|nazes?|pourrie?s?|moches?|inutiles?|d[ée]biles?|con(?:ne)?s?|stupides?|b[êe]tes?|"
+    r"ridicules?|minables?|chiante?s?|relous?|claqu[ée]e?s?|[ée]clat[ée]e?s?|quiche|cruche|"
+    r"merde|p[ée]teu(?:r|se)|[àa] chier)\b"
+    # Attaque du bot sans « t'es » (2026-12-23) : « sale bot », « bot de merde ».
+    r"|\bsale (?:bot|robot|ia)\b|\b(?:bot|robot) (?:de merde|pourri|[àa] chier|claqu[ée]|[ée]clat[ée])\b"
+    r"|\btu (?:me|nous) (?:saoules?|so[uû]les?|gaves?|casses les (?:pieds|couilles))\b"
+    # « péteuse » : son propre mot, renvoyé seul ou en insulte. Dans une phrase, il cite.
+    r"|\b(?:sale|grosse?|esp[èe]ce de) p[ée]teu(?:r|se)\b"
+    r"|^\W*(?:@\w+\W+)?p[ée]teu(?:r|se)\W*(?:@\w+\W*)?$",
+    re.IGNORECASE)
+
+# L'insulte vise un TIERS (« quel idiot ce boss », « tg le boss ») : pas une attaque contre elle.
+_RE_TIERS = re.compile(
+    r"\bquel(?:le)?s?\s+(?:\w+\s+)?\w+\s+(?:ce|cet|cette|ces|le|la|les)\s+(?!bot\b)\w+"
+    r"|\b(?:tg|ta gueule)\s+(?:le|la|les|ce|cet|cette)\s+(?!bot\b)\w+"
+    r"|\b(?:ce|cet|cette|le|la)\s+(?:boss|jeu|mob|joueur|joueuse|perso|personnage|pnj|ennemi)"
+    r"\s+(?:est|c'est)\s+(?:\w+\s+){0,2}\w+",
+    re.IGNORECASE)
+
+# Faux amis de la gentillesse : « merci pour rien », « super nul », « pas très cool ».
+_RE_FAUX_GENTIL = re.compile(
+    r"\b(?:merci (?:pour|de) rien|non merci|"
+    r"(?:super|trop|g[ée]nial)\s+(?:nul+e?s?|relou|chiante?|long|dur|moche|bizarre|cher)|"
+    r"pas (?:tr[èe]s|trop|vraiment|super|si|hyper)\s+\w+|"
+    r"(?:une?|quelle|de|la|ta|sa|ma|en) classe(?= (?:de|du|des|cool|est|a)\b))",
     re.IGNORECASE)
 
 # Excuse : compte double (−2), c'est le geste de rédemption par excellence
@@ -91,9 +115,12 @@ _RE_KIND = re.compile(
     r"trop (?:cool|bien|sympa|g[ée]nial|mignon+e?|forte?|belle|beau|jolie?|craquante?)|"
     r"(?:t'es|t es|tu es|vous [êe]tes) (?:vraiment |si |trop )?(?:belle|beau|jolie?|craquante?|canon|parfaite?|adorable|mignonne?|magnifique|superbe)|"
     r"chaleureux|chaleureuse|kiff\w*|parfaite?|classe|canon|magnifique|superbe|"
-    r"chou|choupi\w*|chouette|reine|d[ée]esse|queen)\b",
+    r"chou|choupi\w*|chouette|reine|d[ée]esse|queen|"
+    r"(?:c'est|t'es|t es|tu es) (?:vraiment |trop |si |tr[èe]s |super )?gentil(?:le)?|"
+    r"bisous?|bizoux?|c[âa]lins?|tu me fais (?:trop |bien )?(?:rire|marrer)|"
+    r"(?:on|je|tout le monde) t'(?:aime|adore)|tu (?:m'as|nous as|nous avais|m'avais) manqu[ée]e?)\b",
     re.IGNORECASE)
-_RE_HEART = re.compile(r"[❤🩷💖💕💗💓🥰😍♥]")
+_RE_HEART = re.compile(r"[❤🩷💖💕💗💓💞💘💝🥰😍😘🤗💋♥]")
 
 
 def classify_tone(text):
@@ -102,11 +129,13 @@ def classify_tone(text):
     t = (text or "").strip()
     if not t:
         return "neutral"
-    if _RE_INSULT.search(t) or _RE_DISMISS.search(t) or _RE_DIRECTED.search(t):
+    t = t.replace("’", "'")   # l'apostrophe des telephones : « t’es nulle » passait inapercu
+    pour_elle = _RE_TIERS.sub(" ", t)
+    if _RE_INSULT.search(pour_elle) or _RE_DISMISS.search(pour_elle) or _RE_DIRECTED.search(t):
         return "aggro"
     if _RE_APOLOGY.search(t):
         return "apology"
-    if _RE_KIND.search(t) or _RE_HEART.search(t):
+    if _RE_KIND.search(_RE_FAUX_GENTIL.sub(" ", _RE_TIERS.sub(" ", t))) or _RE_HEART.search(t):
         return "kind"
     return "neutral"
 
@@ -121,17 +150,31 @@ _DIRECTIVE_REDEEMED = (
     "Ne mentionne JAMAIS de score ni de système.")
 # Ton par défaut (AUCUNE rancune, score 0) — pilote la réponse selon le message
 # courant, pour qu'elle n'attaque pas par réflexe un inconnu ou un simple bonjour.
-_DIRECTIVE_KIND = (
-    "\n[TON] Cette personne est gentille avec toi (bonjour, compliment, remerciement) : "
-    "accueille-la avec CHALEUR et un brin de malice, jamais d'attaque. Reçois le compliment "
-    "avec un clin d'œil, sans mièvrerie ni feu d'artifice. On ne sort pas les griffes contre "
-    "quelqu'un d'aimable.")
+# Reecrites le 2026-12-24 sur mesure (3 passes, 10 a 16 messages) : l'ancienne consigne
+# « taquine tout au plus » laissait « Salut 😘 » recevoir « on evite les baisers aux inconnus ».
+_CHALEUR = (
+    "La personne doit finir ta réplique avec le sourire et l'envie de te reparler. Réponds d'abord "
+    "à ce qu'elle te dit, avec une vraie affection ; un mot familier ou un emoji tendre est une "
+    "marque d'amitié, rends-la-lui. Ta malice ne vise que toi-même ou le sujet.")
+_PAREILLE = (
+    " Si on te demande comment tu vas, réponds simplement et demande-lui la même chose en retour."
+    " Si on te trouve méchante ou froide, prends-le à cœur et radoucis-toi.")
+_DIRECTIVE_KIND = "\n[TON] Cette personne est gentille avec toi. " + _CHALEUR + _PAREILLE
 _DIRECTIVE_NEUTRAL = (
-    "\n[TON] Message neutre ou anodin, cette personne ne t'a rien fait : sois AVENANTE et "
-    "chaleureuse, taquine tout au plus. Rebondis sur le SUJET de son message ; s'il n'y en "
-    "a pas (juste ton nom, un mot, une réaction), prends-le comme une invitation à discuter "
-    "et lance toi-même la conversation. Tu ne sors tes griffes QUE si on te cherche "
-    "vraiment ; sinon, garde ton esprit mais range le venin.")
+    "\n[TON] Cette personne vient te parler, en amie. " + _CHALEUR
+    + " Si elle n'a écrit que ton nom, lance toi-même la conversation." + _PAREILLE)
+# Seulement quand on le DEMANDE : posee dans toutes les consignes, elle fuyait dans chaque
+# bonjour (« je ne suis qu'un bot, mais… »).
+_RE_QUI = re.compile(
+    r"\bc'?\s?e?st qui\s+(?:cette? |la |le )?@?\w*sugar\w*|"
+    r"\b(?:t'es|tu es|t es) (?:qui|quoi|une? (?:vraie? (?:personne|humaine?)|humaine?|ia)|"
+    r"humaine?|r[ée]elle?)\b|"
+    r"\b(?:t'es|tu es|c'est) un (?:ro)?bot\s*\?",
+    re.IGNORECASE)
+_DIRECTIVE_QUI = (
+    "\n[TON] On te demande sincèrement qui tu es. Réponds à cette question d'abord, clairement et "
+    "avec gentillesse : tu es Sugar, le bot de {lieu}, un programme qui discute avec {gens}. "
+    "Ta malice vient après.")
 # ⚠️ 23/09 : l'excuse ne recevait AUCUNE consigne (traitee comme une attaque) : sur Twitch,
 # un « dsl » a recu « on dirait une pastille sans sucre ». Une excuse appelle la grace.
 _DIRECTIVE_APOLOGY = (
@@ -159,22 +202,24 @@ _DIRECTIVE_BY_SCORE = {
 }
 
 
+def _consigne(text, tone, lieu, gens):
+    """Consigne sans rancune, commune a Twitch et au carnet Discord. '' = persona brute."""
+    if tone != "aggro" and _RE_QUI.search((text or "").replace("’", "'")):
+        return _DIRECTIVE_QUI.format(lieu=lieu, gens=gens)
+    return {"kind": _DIRECTIVE_KIND, "neutral": _DIRECTIVE_NEUTRAL,
+            "apology": _DIRECTIVE_APOLOGY}.get(tone, "")
+
+
 def tone_directive(text):
     """Consigne de ton PURE (sans carnet ni persistance), pour les surfaces sans
     mémoire de rancune (ex. chat Twitch). Réutilise le MÊME lexique et les MÊMES
     consignes de ton que le carnet Discord → parité de ton entre plateformes.
     - kind    → accueil chaleureux (elle ne mord pas quelqu'un d'aimable)
     - neutral → avenante, mordant rangé
+    - « c'est qui ? », « t'es un bot ? » → elle dit franchement qu'elle est un bot
     - apology → accepte l'excuse avec grâce, passe à autre chose
     - aggro   → '' : persona brute (le mordant est OK face à une hostilité)."""
-    tone = classify_tone(text)
-    if tone == "kind":
-        return _DIRECTIVE_KIND
-    if tone == "neutral":
-        return _DIRECTIVE_NEUTRAL
-    if tone == "apology":
-        return _DIRECTIVE_APOLOGY
-    return ""
+    return _consigne(text, classify_tone(text), "cette chaîne Twitch", "le chat")
 
 
 class GrudgeBook:
@@ -313,13 +358,7 @@ class GrudgeBook:
         # Aucune rancune (score 0) : on oriente le TON d'après le message courant —
         # même en continuation NON ré-adressée, sinon la persona brute la fait mordre
         # par défaut (elle se moque d'une faute de frappe sur une simple relance).
-        if tone == "kind":
-            return _DIRECTIVE_KIND
-        if tone == "neutral":
-            return _DIRECTIVE_NEUTRAL
-        if tone == "apology":
-            return _DIRECTIVE_APOLOGY
-        return ""  # aggro sans rancune → persona brute
+        return _consigne(text, tone, "ce serveur Discord", "les membres")
 
     @staticmethod
     def parse_llm_tone(text):
